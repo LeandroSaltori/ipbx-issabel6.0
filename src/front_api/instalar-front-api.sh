@@ -370,18 +370,31 @@ fi
 PORTAS_BK=/var/backup/ipbx/portas
 MGR_CONF="${IPBX_MANAGER_CONF:-/etc/asterisk/manager.conf}"
 MY_LOCAL="${IPBX_MYCNF_LOCAL:-/etc/my.cnf.d/ipbx-bind-local.cnf}"
+# Trava: se algo do PROPRIO painel (ou o FOP) estiver apontado para o IP/dominio do servidor e nao para localhost, fechar a porta quebraria
+# o painel. Nesse caso a porta correspondente NAO e fechada e o aviso diz o que trocar.
+cfg_setting() { php -r '$f=$argv[1]; if(!is_file($f)) exit; try{$d=new PDO("sqlite:".$f); $r=$d->prepare("SELECT value FROM settings WHERE key_name=?"); $r->execute([$argv[2]]); $w=$r->fetch(PDO::FETCH_NUM); if($w) echo trim((string)$w[0]);}catch(Throwable $e){}' "$DEST_DIR/pabx_panel/.ht_whatsapp_config.sqlite" "$1" 2>/dev/null; }
+is_local_host() { case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in ""|localhost|127.0.0.1|::1|\[::1\]) return 0;; *) return 1;; esac; }
+PORTA_AMI_OK=1; PORTA_DB_OK=1
+AMI_H=$(cfg_setting ami_host); DB_H=$(cfg_setting asterisk_db_host)
+is_local_host "$AMI_H" || { PORTA_AMI_OK=0; echo "[i] AMI (5038) NAO fechado: o painel esta configurado para usar o AMI em '${AMI_H}'. Troque para 127.0.0.1 em Configuracoes > AMI e rode o instalador de novo."; }
+is_local_host "$DB_H" || { PORTA_DB_OK=0; echo "[i] MySQL (3306) NAO fechado: o painel esta configurado para usar o banco em '${DB_H}'. Troque para 127.0.0.1 e rode o instalador de novo."; }
+for FOPC in /usr/local/fop2/fop2.cfg /etc/asterisk/fop2/fop2.cfg; do
+  if [ -f "$FOPC" ]; then FOPH=$(grep -E '^[[:space:]]*manager_host[[:space:]]*=' "$FOPC" | head -1 | sed -E 's/.*=[[:space:]]*//; s/[[:space:]]+$//')
+    is_local_host "$FOPH" || { PORTA_AMI_OK=0; echo "[i] AMI (5038) NAO fechado: o FOP usa manager_host=${FOPH} (${FOPC}). Troque para localhost e rode o instalador de novo."; }
+  fi
+done
 if [ -f /etc/ipbx/portas-externas.liberado ]; then
   echo "[i] Portas AMI/MySQL mantidas como estao (/etc/ipbx/portas-externas.liberado)."
 else
   # AMI (Asterisk Manager): bindaddr 0.0.0.0 -> 127.0.0.1
-  if [ -f "$MGR_CONF" ] && grep -qE '^[[:space:]]*bindaddr[[:space:]]*=[[:space:]]*0\.0\.0\.0' "$MGR_CONF"; then
+  if [ "$PORTA_AMI_OK" = "1" ] && [ -f "$MGR_CONF" ] && grep -qE '^[[:space:]]*bindaddr[[:space:]]*=[[:space:]]*0\.0\.0\.0' "$MGR_CONF"; then
     mkdir -p "$PORTAS_BK"; cp -p "$MGR_CONF" "$PORTAS_BK/manager.conf.$(date +%Y%m%d_%H%M%S)" 2>/dev/null
     sed -i -E 's/^([[:space:]]*bindaddr[[:space:]]*=[[:space:]]*)0\.0\.0\.0/\1127.0.0.1/' "$MGR_CONF"
     [ "${IPBX_NO_RELOAD:-0}" = "1" ] || asterisk -rx "manager reload" >/dev/null 2>&1
     echo "[+] AMI (5038) agora escuta so no proprio servidor."
   fi
   # MySQL/MariaDB: bind-address=127.0.0.1 (precisa reiniciar o banco; so reinicia se nao houver ligacao em andamento)
-  if [ -d "$(dirname "$MY_LOCAL")" ] || [ -n "${IPBX_MYCNF_LOCAL:-}" ]; then
+  if [ "$PORTA_DB_OK" = "1" ] && { [ -d "$(dirname "$MY_LOCAL")" ] || [ -n "${IPBX_MYCNF_LOCAL:-}" ]; }; then
     if [ ! -f "$MY_LOCAL" ] && ! grep -rqE '^[[:space:]]*bind-address[[:space:]]*=[[:space:]]*127\.0\.0\.1' /etc/my.cnf /etc/my.cnf.d 2>/dev/null; then
       printf '# IPbx Prisma - banco so para o proprio servidor (remova este arquivo e reinicie o banco para desfazer)\n[mysqld]\nbind-address=127.0.0.1\n' > "$MY_LOCAL"
       echo "[+] MySQL (3306) configurado para escutar so no proprio servidor."
