@@ -9,6 +9,8 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
+# O cron roda com PATH curto (sem /sbin): comandos como apachectl, httpd e iptables nao eram achados e partes da atualizacao falhavam em silencio.
+PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/usr/bin:/bin"; export PATH
 DEST_DIR="/var/www/html/front_api"
 BACKUP_OLD="/var/www/html/front_api_OLD"
 

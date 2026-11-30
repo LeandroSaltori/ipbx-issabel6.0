@@ -25,6 +25,8 @@
 
 AU_CONF="${AU_CONF:-/etc/ipbx/autoupdate.conf}"
 AU_STATE="${AU_STATE:-/var/lib/ipbx-autoupdate}"
+# O cron roda com PATH curto (sem /sbin): comandos como apachectl, httpd e iptables nao eram achados e partes da atualizacao falhavam em silencio.
+PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/usr/bin:/bin"; export PATH
 AU_LOG="${AU_LOG:-/var/log/ipbx-autoupdate.log}"
 AU_BACKUP="${AU_BACKUP:-/var/backup/ipbx/autoupdate}"
 AU_DEST_DIR="${AU_DEST_DIR:-/var/www/html/front_api}"

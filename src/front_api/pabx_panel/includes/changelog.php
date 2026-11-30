@@ -6,6 +6,7 @@
  */
 return [
     'done' => [
+        ['data' => '2026-11-30', 'mes' => 'Novembro/2026', 'novo' => false, 'icon' => 'fa-lock', 'titulo' => 'Atualização noturna aplica toda a proteção', 'desc' => 'A atualização automática da madrugada agora aplica também o fechamento da API do PBX para acessos de fora, que antes podia ser pulado em silêncio. Nada muda no uso do painel.'],
         ['data' => '2026-11-30', 'mes' => 'Novembro/2026', 'novo' => false, 'icon' => 'fa-shield-halved', 'titulo' => 'Fim do falso alerta de firewall sem proteção', 'desc' => 'O vigia de segurança dizia que o firewall estava sem regras mesmo com ele funcionando. Corrigido: agora ele só avisa quando realmente confirma que a proteção caiu.'],
         ['data' => '2026-11-27', 'mes' => 'Novembro/2026', 'novo' => false, 'icon' => 'fa-broom', 'titulo' => 'Tela da API mais simples: sem campo URL pública', 'desc' => 'Removemos o campo URL pública do painel, que não é mais necessário: a gravação sempre segue como arquivo anexo no WhatsApp. Quem já tinha o campo preenchido não perde nada.'],
         ['data' => '2026-11-27', 'mes' => 'Novembro/2026', 'novo' => false, 'icon' => 'fa-shield-halved', 'titulo' => 'Vigia do firewall sem falso alarme', 'desc' => 'O aviso de firewall parado agora olha se as regras de proteção estão realmente carregadas. Se a central estiver protegida, o vigia não alerta nem repete o lembrete diário só porque o serviço do sistema aparece parado.'],
