@@ -363,6 +363,41 @@ PBXAPICONF
     fi
   fi
 fi
+# Portas internas (AMI 5038 e MySQL 3306) so para o proprio servidor: foi por elas (e pela /pbxapi) que as invasoes de nov/2026 chegaram a
+# senhas e comandos. O painel e a central usam "localhost", entao nada muda no uso. Quem integra um sistema EXTERNO nessas portas:
+#   touch /etc/ipbx/portas-externas.liberado   e rode o instalador de novo (nada e alterado enquanto o arquivo existir).
+# Desfaz: restaurar a copia em /var/backup/ipbx/portas/ (ou apagar /etc/my.cnf.d/ipbx-bind-local.cnf) e reiniciar o servico.
+PORTAS_BK=/var/backup/ipbx/portas
+MGR_CONF="${IPBX_MANAGER_CONF:-/etc/asterisk/manager.conf}"
+MY_LOCAL="${IPBX_MYCNF_LOCAL:-/etc/my.cnf.d/ipbx-bind-local.cnf}"
+if [ -f /etc/ipbx/portas-externas.liberado ]; then
+  echo "[i] Portas AMI/MySQL mantidas como estao (/etc/ipbx/portas-externas.liberado)."
+else
+  # AMI (Asterisk Manager): bindaddr 0.0.0.0 -> 127.0.0.1
+  if [ -f "$MGR_CONF" ] && grep -qE '^[[:space:]]*bindaddr[[:space:]]*=[[:space:]]*0\.0\.0\.0' "$MGR_CONF"; then
+    mkdir -p "$PORTAS_BK"; cp -p "$MGR_CONF" "$PORTAS_BK/manager.conf.$(date +%Y%m%d_%H%M%S)" 2>/dev/null
+    sed -i -E 's/^([[:space:]]*bindaddr[[:space:]]*=[[:space:]]*)0\.0\.0\.0/\1127.0.0.1/' "$MGR_CONF"
+    [ "${IPBX_NO_RELOAD:-0}" = "1" ] || asterisk -rx "manager reload" >/dev/null 2>&1
+    echo "[+] AMI (5038) agora escuta so no proprio servidor."
+  fi
+  # MySQL/MariaDB: bind-address=127.0.0.1 (precisa reiniciar o banco; so reinicia se nao houver ligacao em andamento)
+  if [ -d "$(dirname "$MY_LOCAL")" ] || [ -n "${IPBX_MYCNF_LOCAL:-}" ]; then
+    if [ ! -f "$MY_LOCAL" ] && ! grep -rqE '^[[:space:]]*bind-address[[:space:]]*=[[:space:]]*127\.0\.0\.1' /etc/my.cnf /etc/my.cnf.d 2>/dev/null; then
+      printf '# IPbx Prisma - banco so para o proprio servidor (remova este arquivo e reinicie o banco para desfazer)\n[mysqld]\nbind-address=127.0.0.1\n' > "$MY_LOCAL"
+      echo "[+] MySQL (3306) configurado para escutar so no proprio servidor."
+    fi
+    if [ -f "$MY_LOCAL" ] && [ "${IPBX_NO_RELOAD:-0}" != "1" ] && ss -ltn 2>/dev/null | grep -qE '(0\.0\.0\.0|\*|\[::\]):3306[[:space:]]'; then
+      CH_ATIVAS=$(asterisk -rx "core show channels count" 2>/dev/null | grep -oE '^[0-9]+ active call' | grep -oE '^[0-9]+')
+      if [ "${CH_ATIVAS:-1}" = "0" ]; then
+        systemctl restart mariadb 2>/dev/null || systemctl restart mysqld 2>/dev/null || service mysqld restart >/dev/null 2>&1
+        echo "[+] Banco reiniciado para aplicar: 3306 agora so no proprio servidor."
+      else
+        echo "[i] 3306 sera fechado ao reiniciar o banco: ha ligacoes em andamento, fica para a proxima atualizacao (madrugada)."
+      fi
+    fi
+  fi
+fi
+
 # Sudo amplo do usuário asterisk: versões antigas deste instalador criavam /etc/sudoers.d/asterisk com "NOPASSWD: ALL", o que dá root a
 # quem executa comando como asterisk (foi o que o invasor de 26/11/2026 teve). O painel chama retrieve_conf e asterisk como o próprio
 # usuário asterisk, sem sudo. Só remove se o arquivo for EXATAMENTE essa linha do instalador (nunca mexe no sudoers padrão do Issabel,
