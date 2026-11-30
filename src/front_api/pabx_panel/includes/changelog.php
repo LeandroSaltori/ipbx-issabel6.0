@@ -6,6 +6,7 @@
  */
 return [
     'done' => [
+        ['data' => '2026-11-30', 'mes' => 'Novembro/2026', 'novo' => false, 'icon' => 'fa-broom', 'titulo' => 'Vigia retira arquivos de invasão e para de repetir o aviso', 'desc' => 'Arquivos perigosos deixados por invasores na pasta web (listas de senhas e programas escondidos) agora são trancados e movidos para a quarentena, de onde podem ser restaurados. Assim o resumo diário deixa de listar sempre os mesmos itens.'],
         ['data' => '2026-11-30', 'mes' => 'Novembro/2026', 'novo' => true, 'icon' => 'fa-shield-halved', 'titulo' => 'Portas internas fechadas para a internet', 'desc' => 'As portas do gerenciador da central (5038) e do banco de dados (3306) agora só atendem o próprio servidor, como no padrão. O uso do painel e das ligações não muda. Se algum sistema externo precisar delas, é só pedir a liberação ao suporte.'],
         ['data' => '2026-11-30', 'mes' => 'Novembro/2026', 'novo' => false, 'icon' => 'fa-lock', 'titulo' => 'API do PBX fechada quando não é usada', 'desc' => 'Se o painel não usa a API REST do PBX, ela agora fica fechada para todos, inclusive acessos de fora. Quem usa continua funcionando só por dentro do servidor.'],
         ['data' => '2026-11-30', 'mes' => 'Novembro/2026', 'novo' => false, 'icon' => 'fa-lock', 'titulo' => 'Atualização noturna aplica toda a proteção', 'desc' => 'A atualização automática da madrugada agora aplica também o fechamento da API do PBX para acessos de fora, que antes podia ser pulado em silêncio. Nada muda no uso do painel.'],

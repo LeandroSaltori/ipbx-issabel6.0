@@ -825,6 +825,21 @@ check_pbxapi_abuse() {
   done
 }
 
+# Tira o arquivo perigoso da pasta web (move para a quarentena, reversivel com --restore) sem novo alerta.
+# Assim ele deixa de aparecer no resumo diario. Respeita SENTINEL_ACTION=alert (nao move).
+quarantine_quiet() {  # $1 = caminho, $2 = motivo
+  local f="$1" why="$2" dest
+  [ "$SENTINEL_ACTION" = "quarantine" ] || return 0
+  [ -f "$f" ] || return 0
+  is_allowed "$f" && return 0
+  [ -n "$QUAR_DIR" ] || { QUAR_DIR="$QUAR_ROOT/$(date '+%Y-%m-%d_%H%M%S')"; mkdir -p "$QUAR_DIR" && chmod 700 "$QUAR_ROOT" "$QUAR_DIR" 2>/dev/null; }
+  dest="$QUAR_DIR/${f#/}"
+  mkdir -p "$(dirname "$dest")" && mv -f "$f" "$dest" 2>/dev/null || return 0
+  chmod 000 "$dest" 2>/dev/null
+  printf '%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$f" "$dest" "$why" >> "$QUAR_ROOT/INDEX.tsv" 2>/dev/null
+  log "ARQUIVO movido para a quarentena [$why]: $f -> $dest"
+}
+
 # Arquivo de dump com segredos na pasta web (o invasor grava senhas ali e baixa de fora: zt9loot.txt, drop_*.txt).
 # Reconhece pelo conteudo (nomes de senha do sistema) ou pelo nome; ja TRANCA o acesso (chmod 000) para parar o vazamento.
 check_web_dumps() {
@@ -838,7 +853,7 @@ check_web_dumps() {
         chmod 000 "$f" 2>/dev/null
         log "DUMP trancado (chmod 000): $f"
       fi
-      seen_once "dump|$f" || continue
+      if ! seen_once "dump|$f"; then quarantine_quiet "$f" "dump de segredos"; continue; fi
       log "DUMP de segredos na pasta web: $f"
       send_telegram "ALERTA: ARQUIVO COM SENHAS NA PASTA WEB"$'\n'"$f contem senhas/dados do servidor e estava publico na internet (o invasor baixa esse tipo de arquivo)."$'\n'"O acesso a ele ja foi trancado (chmod 000). Considere TODAS as senhas roubadas e troque-as."$'\n\n'"Apague o arquivo depois de conferir: rm -f $f  | Ache a origem: grep -nE '^\[injection-|ZTK9' /etc/asterisk/extensions*.conf"
     fi
@@ -869,7 +884,7 @@ check_pbxapi_dir() {
       grep -qaE 'system *\( *base64_decode|(eval|assert|passthru|shell_exec|system) *\( *\$_(REQUEST|POST|GET)' "$f" 2>/dev/null || continue
     fi
     [ "$(stat -c %a "$f" 2>/dev/null)" = "0" ] || { chmod 000 "$f" 2>/dev/null; log "WEBSHELL trancada (chmod 000): $f"; }
-    seen_once "pbxapidir|$f" || continue
+    if ! seen_once "pbxapidir|$f"; then quarantine_quiet "$f" "webshell na API"; continue; fi
     log "WEBSHELL na pasta da API: $f"
     send_telegram "ALERTA: WEBSHELL NA PASTA DA API DO PBX"$'\n'"$f e um arquivo que executa comandos no servidor (nao faz parte da API). O acesso a ele ja foi trancado (chmod 000)."$'\n'"Servidor: $HOSTNAME_S"
   done < <(find "$d" -maxdepth 3 -type f -name '*.php' 2>/dev/null | head -n 300)
