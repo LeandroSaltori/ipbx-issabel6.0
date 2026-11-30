@@ -51,6 +51,8 @@
 # Excecoes (falsos positivos): /etc/ipbx/sentinel.allow (um caminho/glob por linha)
 # ==============================================================================
 
+# O cron roda com PATH curto (sem /sbin): sem isto "iptables" nao e achado e o firewall parecia vazio (falso alarme).
+PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/usr/bin:/bin"; export PATH
 WEB_DIR="${WEB_DIR:-/var/www/html}"
 CONF_FILE="${SENTINEL_CONF:-/etc/ipbx/sentinel.conf}"
 TG_CONF="${SENTINEL_TG_CONF:-/etc/ipbx/telegram.conf}"
@@ -554,16 +556,22 @@ fw_probe() {
   local svc="$1" st rules n
   st="$(systemctl is-active "$svc" 2>/dev/null)"; [ -n "$st" ] || st=inactive
   if [ "$svc" = "iptables" ]; then
-    n="$(iptables -S 2>/dev/null | wc -l)"
+    # Nao deu para ler as regras (comando ausente ou com erro): resultado DESCONHECIDO, nunca alerta (evita falso alarme).
+    local out
+    if ! command -v iptables >/dev/null 2>&1 || ! out="$(iptables -S 2>/dev/null)" || [ -z "$out" ]; then
+      seen_once "fwunk|$HOSTNAME_S" && log "FIREWALL: nao foi possivel ler as regras do iptables (comando ausente ou sem resposta): nada a avisar."
+      return 0
+    fi
+    n="$(printf '%s\n' "$out" | grep -c .)"
     if [ "$st" != "active" ]; then
-      if [ "${n:-0}" -ge "${SENTINEL_FW_MINRULES:-30}" ] && iptables -S 2>/dev/null | grep -q -- '-A INPUT'; then
+      if [ "${n:-0}" -ge "${SENTINEL_FW_MINRULES:-30}" ] && printf '%s\n' "$out" | grep -q -- '-A INPUT'; then
         seen_once "fwsvc|$HOSTNAME_S" && log "FIREWALL: servico iptables parado, mas as regras da central estao carregadas (${n} regras): protegido."
         return 0
       fi
       echo "parado (estado: ${st}) e sem regras carregadas"; return 0
     fi
-    rules="$(iptables -L -n 2>/dev/null | wc -l)"
-    [ "${rules:-0}" -lt 10 ] && echo "ativo, mas praticamente SEM REGRAS (${rules} linhas): o servidor esta aberto"
+    rules="$n"
+    [ "${rules:-0}" -lt 5 ] && echo "ativo, mas praticamente SEM REGRAS (${rules} linhas): o servidor esta aberto"
     return 0
   fi
   [ "$st" = "active" ] || echo "parado (estado: ${st})"
@@ -1032,7 +1040,7 @@ cmd_selftest() {
   mkdir -p "$T/web/fop2/admin"; echo '<?php eval(base64_decode("AAAA")); ?>' > "$T/web/fop2/admin/kint.php"
   mkdir -p "$T/bin" "$T/cron"
   printf '#!/bin/bash\ncase "$1" in is-enabled) exit 0;; is-active) echo inactive; exit 3;; *) exit 0;; esac\n' > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
-  printf '#!/bin/bash\nn=$(cat "%s/ipt_n" 2>/dev/null || echo 3); for i in $(seq 1 "$n"); do echo "-A INPUT -j X$i"; done\n' "$T" > "$T/bin/iptables"; chmod +x "$T/bin/iptables"; echo 3 > "$T/ipt_n"
+  printf '#!/bin/bash\nn=$(cat "%s/ipt_n" 2>/dev/null || echo 3); [ "$n" = fail ] && exit 1; for i in $(seq 1 "$n"); do echo "-A INPUT -j X$i"; done\n' "$T" > "$T/bin/iptables"; chmod +x "$T/bin/iptables"; echo 3 > "$T/ipt_n"
   echo 'exten => s,1,Goto(thanku-outcall,s,1)' > "$T/extensions_custom.conf"
   printf 'exten => s,n,System(/var/lib/asterisk/bin/one_touch_record.php ${CHANNEL(name)})\n[injection-1]\nexten => s559368,1,System(echo PD9waHAgQGV2YWwoJF9QT1NUWzBdKTs/Pg== | base64 -d > /var/www/html/x.php)\n' > "$T/extensions_additional.conf"
   printf '200.150.126.174 - - [05/Nov/2026:08:52:07 -0300] "GET /PBX.php?cmd=cat%%20/etc/passwd HTTP/1.1" 200 1884\n' > "$T/access_log"
@@ -1074,6 +1082,11 @@ cmd_selftest() {
   echo 90 > "$T/ipt_n"
   ( PATH="$T/bin:$PATH" WEB_DIR="$T/web" SENTINEL_QUAR="$T/quar" SENTINEL_LOG="$T/log2" SENTINEL_NO_ALERT=1 SENTINEL_CONF=/nonexistent SENTINEL_ALLOW=/nonexistent SENTINEL_STATE="$T/state2" SENTINEL_ACL_DB=/nonexistent SENTINEL_CRED_FILES="" SENTINEL_FIREWALL_HEAL=0 SENTINEL_DIALPLAN_GLOB="$T/extensions*.conf" SENTINEL_CRON_DIR="$T/cron" SENTINEL_FRAMEWORK_VER="4.0.0-12" SENTINEL_PASSWD="$T/passwd" SENTINEL_RCLOCAL="$T/rc.local" SENTINEL_SUDOERS="$T/sudoers" SENTINEL_ATTR_FILES="$T/passwd" SENTINEL_BOTNET_DIRS="$T/botdir" SENTINEL_ACCESS_LOGS="$T/access_log" SENTINEL_FW_RECHECK=0 "$0" --scan >/dev/null 2>&1 )
   if ! grep -qF "FIREWALL: iptables parado" "$T/log2" && grep -qF "regras da central estao carregadas" "$T/log2"; then ok=$((ok+1)); else bad=$((bad+1)); echo "FALHA: servico parado com regras carregadas nao podia alertar"; fi
+  echo 3 > "$T/ipt_n"
+  # iptables ilegivel (ex.: PATH curto do cron): resultado desconhecido, NUNCA alerta
+  echo fail > "$T/ipt_n"
+  ( PATH="$T/bin:$PATH" WEB_DIR="$T/web" SENTINEL_QUAR="$T/quar" SENTINEL_LOG="$T/log3" SENTINEL_NO_ALERT=1 SENTINEL_CONF=/nonexistent SENTINEL_ALLOW=/nonexistent SENTINEL_STATE="$T/state3" SENTINEL_ACL_DB=/nonexistent SENTINEL_CRED_FILES="" SENTINEL_FIREWALL_HEAL=0 SENTINEL_DIALPLAN_GLOB="$T/extensions*.conf" SENTINEL_CRON_DIR="$T/cron" SENTINEL_FRAMEWORK_VER="4.0.0-12" SENTINEL_PASSWD="$T/passwd" SENTINEL_RCLOCAL="$T/rc.local" SENTINEL_SUDOERS="$T/sudoers" SENTINEL_ATTR_FILES="$T/passwd" SENTINEL_BOTNET_DIRS="$T/botdir" SENTINEL_ACCESS_LOGS="$T/access_log" SENTINEL_FW_RECHECK=0 "$0" --scan >/dev/null 2>&1 )
+  if ! grep -qF "FIREWALL: iptables parado" "$T/log3" && grep -qF "nao foi possivel ler as regras" "$T/log3"; then ok=$((ok+1)); else bad=$((bad+1)); echo "FALHA: iptables ilegivel nao podia alertar"; fi
   echo 3 > "$T/ipt_n"
   # lembrete diario de ponta a ponta: com os flags velhos (2 dias), o alerta repete como LEMBRETE
   touch -d '2 days ago' "$T/state/fw.down" "$T/state/f2b.down" 2>/dev/null
