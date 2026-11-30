@@ -344,18 +344,22 @@ if [ -d /etc/httpd/conf.d ]; then
     echo "[i] O painel usa a API do PBX por um endereço externo (${PBXAPI_URL}); bloqueio de /pbxapi NÃO aplicado para não quebrar. Troque para https://127.0.0.1/pbxapi em Configurações > API e rode o instalador de novo."
   else
     SELFIPS=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9a-fA-F:.]+$' | tr '\n' ' ')
+    # Se o painel NAO usa a API (nada configurado em Configuracoes > API), ela fica fechada para todos, ate para o proprio servidor.
+    # Se o painel a usa, so o proprio servidor alcanca. Reversivel: apague este arquivo e recarregue o Apache.
+    if [ -n "$PBXAPI_URL" ]; then PBXAPI_MODO="so responde ao proprio servidor (o painel a usa)"; PBXAPI_REGRA="Require ip 127.0.0.1 ::1 $SELFIPS"
+    else PBXAPI_MODO="fechada para todos (o painel nao a usa)"; PBXAPI_REGRA="Require all denied"; fi
     cp -f "$PBXAPI" "$PBXAPI.bak" 2>/dev/null
     cat > "$PBXAPI" <<PBXAPICONF
-# IPbx Prisma - API REST do PBX (/pbxapi) so responde ao proprio servidor (gerado pelo instalador do front_api)
+# IPbx Prisma - API REST do PBX (/pbxapi) ${PBXAPI_MODO} (gerado pelo instalador do front_api)
 <LocationMatch "^/pbxapi">
-    Require ip 127.0.0.1 ::1 $SELFIPS
+    ${PBXAPI_REGRA}
 </LocationMatch>
 PBXAPICONF
     if ! (apachectl configtest >/dev/null 2>&1 || httpd -t >/dev/null 2>&1); then
       if [ -f "$PBXAPI.bak" ]; then mv -f "$PBXAPI.bak" "$PBXAPI"; else rm -f "$PBXAPI"; fi
       echo "[!] Bloqueio da API do PBX (/pbxapi) não aplicado (configuração do Apache não aceitou); o Sentinel segue monitorando abuso."
     else
-      rm -f "$PBXAPI.bak"; echo "[+] API do PBX (/pbxapi) fechada para acesso de fora do servidor (o painel IPbx continua usando por dentro)."
+      rm -f "$PBXAPI.bak"; echo "[+] API do PBX (/pbxapi): ${PBXAPI_MODO}."
     fi
   fi
 fi
