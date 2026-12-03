@@ -411,6 +411,30 @@ else
   fi
 fi
 
+# Gerenciador de arquivos do modulo de VPN (elFinder, /ovpn2): o conector de 2017 vem da imagem base SEM login e aponta para as
+# chaves dos clientes de VPN (/etc/openvpn/clientkeys); robos da internet ja o testam (dez/2026). Passa a exigir o login do painel
+# (a tela de VPN continua funcionando). Copia de seguranca em /var/backup/ipbx/ovpn2/. Para desfazer: restaure a copia, ou crie
+# /etc/ipbx/ovpn-conector-aberto.liberado para o instalador nao aplicar de novo.
+OVPN_CONN="${IPBX_OVPN_CONNECTOR:-/var/www/html/ovpn2/misc/elfinder-connector/connector2.php}"
+if [ -f "$OVPN_CONN" ] && [ ! -e /etc/ipbx/ovpn-conector-aberto.liberado ] && ! grep -q 'IPBX-AUTH' "$OVPN_CONN" 2>/dev/null && head -n 1 "$OVPN_CONN" | grep -q '^<?php'; then
+  OVPN_BK="/var/backup/ipbx/ovpn2"; mkdir -p "$OVPN_BK" 2>/dev/null
+  cp -p "$OVPN_CONN" "$OVPN_BK/connector2.php.$(date +%Y%m%d%H%M%S)" 2>/dev/null
+  OVPN_TMP="$(mktemp)"
+  {
+    echo '<?php'
+    echo '/* IPBX-AUTH: exige login do painel (este conector nao tinha autenticacao). Restaurar: /var/backup/ipbx/ovpn2/ */'
+    echo 'session_name("issabelSession"); @session_start();'
+    echo 'if (empty($_SESSION["issabel_user"])) { http_response_code(403); header("Content-Type: application/json"); echo "{\"error\":[\"errAccess\"]}"; exit; }'
+    tail -n +2 "$OVPN_CONN"
+  } > "$OVPN_TMP"
+  if php -l "$OVPN_TMP" >/dev/null 2>&1; then
+    cat "$OVPN_TMP" > "$OVPN_CONN" && echo "[+] Gerenciador de arquivos da VPN (/ovpn2): agora exige login no painel."
+  else
+    echo "[!] Nao foi possivel proteger o conector da VPN (erro de sintaxe); mantido como estava."
+  fi
+  rm -f "$OVPN_TMP"
+fi
+
 # Sudo amplo do usuário asterisk: versões antigas deste instalador criavam /etc/sudoers.d/asterisk com "NOPASSWD: ALL", o que dá root a
 # quem executa comando como asterisk (foi o que o invasor de 26/11/2026 teve). O painel chama retrieve_conf e asterisk como o próprio
 # usuário asterisk, sem sudo. Só remove se o arquivo for EXATAMENTE essa linha do instalador (nunca mexe no sudoers padrão do Issabel,
