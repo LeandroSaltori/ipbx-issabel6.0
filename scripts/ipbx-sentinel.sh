@@ -902,7 +902,7 @@ check_pbxapi_dir() {
 # webshell plantada. Avisa na hora (alerta unico por IP+arquivo). So le o log do Apache, nao altera nada.
 check_webshell_hits() {
   [ "${DIGEST_MODE:-0}" = "1" ] && return 0
-  local l hit ip path code n=0
+  local l hit ip path code wf n=0
   for l in $(access_logs); do
     [ -r "$l" ] || continue
     while read -r hit; do
@@ -913,6 +913,12 @@ check_webshell_hits() {
       # Resposta diferente de 200 (301 redirecionamento, 403, 404...) = o comando NAO executou: robo da internet testando.
       # So fica no registro; o Telegram e reservado para quando o arquivo realmente respondeu (200).
       if [ "$code" != "200" ]; then log "WEBSHELL tentativa barrada: $ip $path ($code)"; continue; fi
+      # 200 so e invasao de verdade se o arquivo existe aqui E parece webshell (assinatura de execucao) ou foi criado ha pouco.
+      # Arquivo antigo e limpo (ex.: biblioteca da imagem respondendo a um robo) fica so no registro, sem Telegram.
+      wf="$WEB_DIR$path"
+      if [ ! -f "$wf" ] || { ! grep -qaE "$SIG_ALL" "$wf" 2>/dev/null && [ -z "$(find "$wf" -mtime -3 2>/dev/null)" ]; }; then
+        log "WEBSHELL 200 sem sinal de invasao (arquivo antigo/limpo ou inexistente): $ip $path"; continue
+      fi
       n=$((n+1)); [ "$n" -le 3 ] || continue
       log "WEBSHELL em uso: $ip $path ($code)"
       send_telegram "ALERTA: WEBSHELL EM USO"$'\n'"IP $ip acessou $path com parametro de comando (resposta $code$([ "$code" = 200 ] && echo ', o arquivo EXECUTOU')):"$'\n'"$(printf '%s' "$hit" | cut -c1-200)"$'\n\n'"Isole o arquivo (ipbx-sentinel --scan), troque as senhas e rode ipbx-sentinel --audit. Se a resposta foi 200, o invasor ja executa comandos."
@@ -1069,7 +1075,10 @@ cmd_selftest() {
   printf '#!/bin/bash\nn=$(cat "%s/ipt_n" 2>/dev/null || echo 3); [ "$n" = fail ] && exit 1; for i in $(seq 1 "$n"); do echo "-A INPUT -j X$i"; done\n' "$T" > "$T/bin/iptables"; chmod +x "$T/bin/iptables"; echo 3 > "$T/ipt_n"
   echo 'exten => s,1,Goto(thanku-outcall,s,1)' > "$T/extensions_custom.conf"
   printf 'exten => s,n,System(/var/lib/asterisk/bin/one_touch_record.php ${CHANNEL(name)})\n[injection-1]\nexten => s559368,1,System(echo PD9waHAgQGV2YWwoJF9QT1NUWzBdKTs/Pg== | base64 -d > /var/www/html/x.php)\n' > "$T/extensions_additional.conf"
-  printf '200.150.126.174 - - [05/Nov/2026:08:52:07 -0300] "GET /PBX.php?cmd=cat%%20/etc/passwd HTTP/1.1" 200 1884\n8.217.6.30 - - [05/Nov/2026:08:55:31 -0300] "GET /cmd.php?cmd=id HTTP/1.1" 301 266\n' > "$T/access_log"
+  printf '<?php system(base64_decode($_GET["cmd"])); ?>\n' > "$T/web/PBX.php"   # webshell de verdade: o 200 abaixo DEVE alertar
+  printf '<?php echo "ok"; ?>\n' > "$T/web/conector.php"; touch -d '2020-01-01' "$T/web/conector.php"   # arquivo antigo e limpo: 200 NAO alerta
+  printf '9.9.9.9 - - [05/Nov/2026:08:50:00 -0300] "GET /conector.php?cmd=open HTTP/1.1" 200 955\n' > "$T/access_log"
+  printf '200.150.126.174 - - [05/Nov/2026:08:52:07 -0300] "GET /PBX.php?cmd=cat%%20/etc/passwd HTTP/1.1" 200 1884\n8.217.6.30 - - [05/Nov/2026:08:55:31 -0300] "GET /cmd.php?cmd=id HTTP/1.1" 301 266\n' >> "$T/access_log"
   # API do PBX: externo com 2xx = invasao (alerta); externo com 403 e chamada local (127.0.0.1) = normal (sem alerta)
   printf '45.154.138.68 - - [26/Nov/2026:19:54:27 -0300] "POST /pbxapi/dialplaninjection HTTP/1.1" 201 - "-" "Python-urllib/3.15"\n103.174.238.6 - - [26/Nov/2026:12:35:20 -0300] "GET /pbxapi/manager/originate?channel=Local/s@default&application=System&data=%%2Fbin%%2Fbash HTTP/1.1" 200 12 "-" "Mozilla/5.0"\n45.154.138.99 - - [26/Nov/2026:19:54:18 -0300] "POST /pbxapi/dialplaninjection HTTP/1.1" 403 - "-" "Python-urllib/3.15"\n127.0.0.1 - - [26/Nov/2026:19:54:30 -0300] "GET /pbxapi/manager/originate HTTP/1.1" 200 12 "-" "curl"\n' >> "$T/access_log"
   # dump de segredos publico na pasta web (zt9loot.txt) e um .txt inocente que nao pode ser trancado; modulo perigoso instalado
@@ -1101,7 +1110,7 @@ cmd_selftest() {
   done
   if [ "$(stat -c %a "$T/web/pbxapi/sh.php" 2>/dev/null)" = "0" ]; then ok=$((ok+1)); else bad=$((bad+1)); echo "FALHA: pbxapi/sh.php deveria estar trancado"; fi
   if [ "$(stat -c %a "$T/web/pbxapi/index.php" 2>/dev/null)" = "644" ]; then ok=$((ok+1)); else bad=$((bad+1)); echo "FALHA: pbxapi/index.php original nao podia ser alterado"; fi
-  for k in "PBXAPI abuso: 127.0.0.1" "PBXAPI abuso: 45.154.138.99" "WEBSHELL em uso: 8.217.6.30"; do
+  for k in "PBXAPI abuso: 127.0.0.1" "PBXAPI abuso: 45.154.138.99" "WEBSHELL em uso: 8.217.6.30" "WEBSHELL em uso: 9.9.9.9"; do
     if grep -qF "$k" "$T/log"; then bad=$((bad+1)); echo "FALHA: alerta indevido '$k'"; else ok=$((ok+1)); fi
   done
   # servico iptables parado MAS com regras carregadas (caso v5-Prisma): nao e alerta de firewall

@@ -210,7 +210,8 @@ run_update() {  # $1 = "now" ignora jitter e espera de chamadas
     echo "SUCESSO: ${got:0:8} aplicada em $(date '+%d/%m/%Y %H:%M')" > "$AU_STATE/last_result"
     log "SUCESSO: atualizado para ${got:0:8} - ${msg}"
     ls -1t "$AU_BACKUP"/*.tar.gz 2>/dev/null | tail -n +6 | while read -r o; do rm -f "$o" "${o%.tar.gz}.sha"; done   # guarda os 5 snapshots mais recentes
-    notify "Atualizacao automatica concluida com sucesso"$'\n'"Versao ${got:0:8}: ${msg}"
+    # Servidor atualizado sem problema fica em silencio (so falhas vao ao Telegram). Para receber tambem o sucesso: AU_NOTIFY_OK=1.
+    [ "${AU_NOTIFY_OK:-0}" = "1" ] && notify "Atualizacao automatica concluida com sucesso"$'\n'"Versao ${got:0:8}: ${msg}"
     exit 0
   fi
 
