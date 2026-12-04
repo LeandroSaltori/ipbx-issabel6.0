@@ -6,6 +6,7 @@ if (!defined('IPBX_PANEL')) { http_response_code(404); exit; } // acesso direto 
  * Painel integrado com dados reais do PABX (sem hardcode).
  */
 ?>
+<script>window.FOP_CAN_SUPERVISE = <?php echo (function_exists('hasUserPermission') && hasUserPermission('supervise_calls')) ? 'true' : 'false'; ?>;</script>
 
 <div class="space-y-6">
     <!-- FOP Action & Filter Bar com Alternador de Visão -->
@@ -544,10 +545,10 @@ async function updateIntegratedExtensions(cachedExts) {
                         </div>
 
                         <div class="flex items-center gap-0.5 shrink-0">
-                            <button onclick="fopSpyCall('${e.id}', 'spy')" title="Escuta (Spy)" class="w-6 h-6 rounded ${busy ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500 hover:text-white border border-purple-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-ear-listen"></i></button>
-                            <button onclick="fopSpyCall('${e.id}', 'whisper')" title="Sussurro" class="w-6 h-6 rounded ${busy ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500 hover:text-white border border-blue-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-comment-slash"></i></button>
-                            <button onclick="fopSpyCall('${e.id}', 'barge')" title="Interpolação" class="w-6 h-6 rounded ${busy ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-users"></i></button>
-                            <button onclick="fopHangupCall('${e.channel}')" title="Desconectar" class="w-6 h-6 rounded ${busy ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-phone-slash"></i></button>
+                            <button ${fopSup(`fopSpyCall('${e.id}', 'spy')`, 'Escuta (Spy)')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-6 h-6 rounded ${busy ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500 hover:text-white border border-purple-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-ear-listen"></i></button>
+                            <button ${fopSup(`fopSpyCall('${e.id}', 'whisper')`, 'Sussurro')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-6 h-6 rounded ${busy ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500 hover:text-white border border-blue-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-comment-slash"></i></button>
+                            <button ${fopSup(`fopSpyCall('${e.id}', 'barge')`, 'Interpolação')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-6 h-6 rounded ${busy ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-users"></i></button>
+                            <button ${fopSup(`fopHangupCall('${e.channel}')`, 'Desconectar')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-6 h-6 rounded ${busy ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px] shrink-0"><i class="fa-solid fa-phone-slash"></i></button>
                         </div>
                     </div>
                 </div>`;
@@ -801,10 +802,10 @@ async function updateFOP() {
                             </button>
                         </div>
                         <div class="flex items-center gap-1.5">
-                            <button onclick="fopSpyCall('${e.id}', 'spy')" title="Escuta (Spy)" class="w-7 h-7 rounded-lg ${busy ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500 hover:text-white border border-purple-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-ear-listen"></i></button>
-                            <button onclick="fopSpyCall('${e.id}', 'whisper')" title="Sussurro" class="w-7 h-7 rounded-lg ${busy ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500 hover:text-white border border-blue-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-comment-slash"></i></button>
-                            <button onclick="fopSpyCall('${e.id}', 'barge')" title="Interpolação" class="w-7 h-7 rounded-lg ${busy ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-users"></i></button>
-                            <button onclick="fopHangupCall('${e.channel}')" title="Desconectar" class="w-7 h-7 rounded-lg ${busy ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-phone-slash"></i></button>
+                            <button ${fopSup(`fopSpyCall('${e.id}', 'spy')`, 'Escuta (Spy)')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded-lg ${busy ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500 hover:text-white border border-purple-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-ear-listen"></i></button>
+                            <button ${fopSup(`fopSpyCall('${e.id}', 'whisper')`, 'Sussurro')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded-lg ${busy ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500 hover:text-white border border-blue-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-comment-slash"></i></button>
+                            <button ${fopSup(`fopSpyCall('${e.id}', 'barge')`, 'Interpolação')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded-lg ${busy ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-users"></i></button>
+                            <button ${fopSup(`fopHangupCall('${e.channel}')`, 'Desconectar')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded-lg ${busy ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-[10px]"><i class="fa-solid fa-phone-slash"></i></button>
                         </div>
                     </div>
                 </div>`;
@@ -880,14 +881,15 @@ async function submitFopWhatsappMsg(e) {
 // ─── Ações FOP Card (Discar, Escuta, Sussurro, Interpolação, Desconectar) ────
 // As chamadas de Click to Call utilizam a função global amiClickToCall(targetNum) do index.php
 
+function fopSup(code, title) {
+    // Sem a permissao "Supervisionar chamadas": o botao fica apagadinho e o mouse mostra "Sem permissao".
+    return FOP_CAN_SUPERVISE ? `onclick="${code}" title="${title}"` : `onclick="return false" aria-disabled="true" title="Sem permissão"`;
+}
+
 function fopSpyCall(targetExt, type) {
-    let supExt = '';
-    try { supExt = localStorage.getItem('prisma_fop_sup_ext') || ''; } catch(e) {}
-    supExt = prompt(`Iniciar Escuta/Interpolação (${type}) no ramal ${targetExt}.\nDigite o número do seu ramal para ouvir:`, supExt);
-    if (!supExt) return;
-    supExt = supExt.replace(/\D/g, '');
-    try { localStorage.setItem('prisma_fop_sup_ext', supExt); } catch(e) {}
-    fetch(`index.php?api_action=fop_action&type=${encodeURIComponent(type)}&ext=${encodeURIComponent(targetExt)}&sup_ext=${encodeURIComponent(supExt)}`)
+    if (!FOP_CAN_SUPERVISE) return;
+    // O ramal que toca para ouvir e o cadastrado no seu usuario (o servidor ignora qualquer numero digitado).
+    fetch(`index.php?api_action=fop_action&type=${encodeURIComponent(type)}&ext=${encodeURIComponent(targetExt)}`)
         .then(r => r.json())
         .then(d => {
             alert(d.success ? (d.message || 'Comando enviado com sucesso!') : 'Erro: ' + (d.error || d.message));
@@ -912,7 +914,7 @@ function fopPauseMember(queueNum, iface, isPaused) {
 }
 
 function fopHangupCall(channel) {
-    if (!channel) return;
+    if (!channel || !FOP_CAN_SUPERVISE) return;
     if (!confirm(`Deseja realmente derrubar a chamada do canal ${channel}?`)) return;
     fetch(`index.php?api_action=fop_action&type=hangup&channel=${encodeURIComponent(channel)}`)
         .then(r => r.json())

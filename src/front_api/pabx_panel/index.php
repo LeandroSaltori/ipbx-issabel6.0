@@ -571,6 +571,25 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
         $sup_ext = isset($_GET['sup_ext']) ? preg_replace('/[^0-9]/', '', $_GET['sup_ext']) : '1000';
         $channel = isset($_GET['channel']) ? preg_replace('/[^a-zA-Z0-9.\/_\-@]/', '', $_GET['channel']) : '';
 
+        // Supervisao de chamadas (escuta, sussurro, intervencao e derrubar): so quem tem a permissao "Supervisionar chamadas"
+        // (Administrador tem tudo). O ramal que toca e SEMPRE o cadastrado no usuario logado: nao se aceita numero digitado.
+        if (in_array($type, ['spy', 'whisper', 'barge', 'hangup'], true)) {
+            if (!hasUserPermission('supervise_calls')) {
+                echo json_encode(['success' => false, 'error' => 'Sem permissão para supervisionar chamadas. Peça ao administrador em Configurações > Usuários.']);
+                exit;
+            }
+            $__sup_u = getLoggedUser();
+            if ($type !== 'hangup') {
+                $sup_ext = preg_replace('/[^0-9]/', '', (string)($__sup_u['extension'] ?? ''));
+                if ($sup_ext === '') {
+                    echo json_encode(['success' => false, 'error' => 'Seu usuário não tem ramal cadastrado. Peça ao administrador para informar seu ramal em Configurações > Usuários.']);
+                    exit;
+                }
+            }
+            $__sup_labels = ['spy' => 'Escuta', 'whisper' => 'Sussurro', 'barge' => 'Intervenção', 'hangup' => 'Chamada derrubada'];
+            logUserAction('Supervisão: ' . $__sup_labels[$type], $type === 'hangup' ? ('canal ' . $channel) : ('ramal monitorado ' . $target_ext . ' | ramal do supervisor ' . $sup_ext), 'FOP');
+        }
+
         if (in_array($type, ['spy', 'whisper', 'barge'])) {
             if (empty($target_ext)) {
                 echo json_encode(['success' => false, 'error' => 'Ramal de destino inválido.']);
@@ -2489,10 +2508,10 @@ if ($__wp_u && userHasWebphone($__wp_u)
 
                         const inCallActions = `
                             <div class="flex items-center gap-1 border-l border-slate-800 pl-2">
-                                <button onclick="fopSpyCall('${ext.id}', 'spy')" title="Escuta Silenciosa (Spy)" class="w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500 hover:text-white border border-purple-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-ear-listen"></i></button>
-                                <button onclick="fopSpyCall('${ext.id}', 'whisper')" title="Sussurro no Ramal" class="w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500 hover:text-white border border-blue-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-comment-slash"></i></button>
-                                <button onclick="fopSpyCall('${ext.id}', 'barge')" title="Interpolação / Conferência" class="w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-users"></i></button>
-                                <button onclick="fopHangupCall('${ext.channel}')" title="Desconectar Chamada (Hangup)" class="w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-phone-slash"></i></button>
+                                <button ${fopSup(`fopSpyCall('${ext.id}', 'spy')`, 'Escuta Silenciosa (Spy)')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-purple-500/20 text-purple-300 hover:bg-purple-500 hover:text-white border border-purple-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-ear-listen"></i></button>
+                                <button ${fopSup(`fopSpyCall('${ext.id}', 'whisper')`, 'Sussurro no Ramal')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500 hover:text-white border border-blue-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-comment-slash"></i></button>
+                                <button ${fopSup(`fopSpyCall('${ext.id}', 'barge')`, 'Interpolação / Conferência')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-users"></i></button>
+                                <button ${fopSup(`fopHangupCall('${ext.channel}')`, 'Desconectar Chamada (Hangup)')} class="${FOP_CAN_SUPERVISE ? '' : 'opacity-30 cursor-not-allowed '}w-7 h-7 rounded ${ext.status === 'Em Chamada' ? 'bg-rose-500/20 text-rose-300 hover:bg-rose-500 hover:text-white border border-rose-500/30' : 'bg-slate-800/80 text-slate-400 hover:bg-slate-700 hover:text-white'} transition flex items-center justify-center text-xs"><i class="fa-solid fa-phone-slash"></i></button>
                             </div>
                         `;
 
@@ -2743,11 +2762,17 @@ if ($__wp_u && userHasWebphone($__wp_u)
             }
         }
 
+        window.FOP_CAN_SUPERVISE = <?php echo hasUserPermission('supervise_calls') ? 'true' : 'false'; ?>;
+        function fopSup(code, title) {
+            // Sem a permissao "Supervisionar chamadas": o botao fica apagadinho e o mouse mostra "Sem permissao".
+            return window.FOP_CAN_SUPERVISE ? `onclick="${code}" title="${title}"` : `onclick="return false" aria-disabled="true" title="Sem permissão"`;
+        }
+
         async function fopSpyCall(targetExt, spyType) {
-            const supExt = prompt("Digite o SEU Ramal (Supervisor) para receber a chamada de " + spyType.toUpperCase() + ":", "1000");
-            if (!supExt) return;
+            if (!window.FOP_CAN_SUPERVISE) return;
+            // O ramal que toca e o cadastrado no seu usuario (o servidor ignora qualquer numero digitado).
             try {
-                const res = await fetch(`index.php?api_action=fop_action&type=${spyType}&ext=${targetExt}&sup_ext=${supExt}`);
+                const res = await fetch(`index.php?api_action=fop_action&type=${spyType}&ext=${targetExt}`);
                 const data = await res.json();
                 alert(data.message || (data.success ? 'Comando enviado!' : 'Erro: ' + data.error));
             } catch(e) {
@@ -2756,11 +2781,12 @@ if ($__wp_u && userHasWebphone($__wp_u)
         }
 
         async function fopHangupCall(channel) {
+            if (!window.FOP_CAN_SUPERVISE) return;
             if (!confirm("Tem certeza que deseja desconectar o canal " + channel + "?")) return;
             try {
                 const res = await fetch(`index.php?api_action=fop_action&type=hangup&channel=${encodeURIComponent(channel)}`);
                 const data = await res.json();
-                alert(data.message || 'Desconexão solicitada!');
+                alert(data.success ? (data.message || 'Desconexão solicitada!') : 'Erro: ' + (data.error || data.message));
                 updateFOP();
             } catch(e) {
                 alert('Erro: ' + e.message);
