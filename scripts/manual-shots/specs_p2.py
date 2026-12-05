@@ -9,7 +9,9 @@ add('ramais', 'Painel do Operador',
       [m(1, t='Estacionamento', closest='[class*="rounded"]', pos='tl'), m(2, t='Minimizar', pos='tr')], minw=560))
 add('ramais', 'Ramais & Atendentes',
   fig('r1-lista', 'index.php?module=ramais&action=editar_nome', 'Lista de ramais com nomes e permissões.', ['Botões que ligam ou desligam um recurso para todos os ramais de uma vez.', 'Busca por número ou nome.', 'Colunas de permissão: marque ou desmarque por ramal (ou use "Todos" no cabeçalho).', 'Editar abre os dados do ramal.', 'Salvar Permissões Alteradas grava o que você mudou.'],
-      [m(1, t='Ativar Perdidas', up=1, pos='tl'), m(2, sel='input[placeholder*=Buscar]', pos='tl'), m(3, t='PERDIDAS EXT', up=1, pos='t'), m(4, t='^\\s*Editar', pos='r'), m(5, t='Salvar Permiss', pos='t')], minw=700, vp=(1440, 1000)))
+      [m(1, t='Ativar Perdidas', up=1, pos='tl'), m(2, sel='input[placeholder*=Buscar]', pos='tl'), m(3, t='PERDIDAS EXT', up=1, pos='t'), m(4, t='^\\s*Editar', pos='r'), m(5, t='Salvar Permiss', pos='t')], minw=700, vp=(1440, 1000)),
+  fig('r1-desvios', 'index.php?module=ramais&action=editar_nome&aba=desvios', 'Aba Desvios de Chamada (autoatendimento do ramal).', ['Aba Desvios de Chamada.', 'Desvio incondicional: toda chamada vai para o número informado.', 'Salvar a linha do ramal.'],
+      [m(1, t='Desvios de Chamada', maxlen=60, pos='tl'), m(2, t='DESVIO INCONDICIONAL', pos='t'), m(3, sel='button[onclick*="afSave"]', pos='tl')], minw=700))
 add('ramais', 'Blacklist (Bloqueios)',
   fig('r2-blk', 'index.php?module=telefonia&action=blacklist', 'Cadastro e lista de números bloqueados.', ['Número a bloquear (com DDD).', 'Motivo (opcional), para lembrar depois por que foi bloqueado.', 'Bloquear Número: grava e passa a recusar as ligações desse número.', 'Lista dos números já bloqueados; remova para liberar.'],
       [m(1, sel='input[placeholder*="Ex: 1199"]', pos='tl'), m(2, sel='input[placeholder*=Telemarketing]', pos='tl'), m(3, t='Bloquear Número no PABX', pos='r'), m(4, t='Números Bloqueados', closest='[class*="rounded"]', pos='tl')],

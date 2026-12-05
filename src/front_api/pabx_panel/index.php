@@ -59,7 +59,7 @@ try {
 // =========================================================================
 // AUTENTICAÇÃO (portão único do painel)
 // =========================================================================
-$__api_action_names = ['ia_audit_export', 'operator_ia_pdf', 'ia_audit_list_pdf', 'report_pdf', 'get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec'];
+$__api_action_names = ['ia_audit_export', 'operator_ia_pdf', 'ia_audit_list_pdf', 'report_pdf', 'get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec', 'ext_features_get', 'ext_features_set'];
 if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['action'], $__api_action_names, true))) {
     authGate('json');
 } else {
@@ -71,7 +71,7 @@ $__perf_marks['login/permissões'] = microtime(true) - $__perf_t0;
 // =========================================================================
 // HANDLER DE ENDPOINTS DE API (JSON)
 // =========================================================================
-if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['action'], ['get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec', 'whatsapp_webhook']))) {
+if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['action'], ['get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec', 'ext_features_get', 'ext_features_set', 'whatsapp_webhook']))) {
     $action = $_GET['api_action'] ?? $_GET['action'];
     if (function_exists('auditRequest')) auditRequest('', '', true, (string)$action);
     // Consultas de atualização automática (só leitura) soltam a sessão já: o PHP trava o arquivo de sessão durante a requisição inteira,
@@ -104,6 +104,22 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
         $cmd = (string)($body['cmd'] ?? '');
         if (trim($cmd) !== '') logUserAction('Console da central', substr(trim($cmd), 0, 120), 'CONFIG');
         echo json_encode(consoleCentralExec($cmd), JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    // Autoatendimento do ramal: Desvios (AstDB)
+    if ($action === 'ext_features_get' || $action === 'ext_features_set') {
+        if (!hasUserPermission('manage_settings')) { echo json_encode(['success' => false, 'error' => 'Sem permissão.']); exit; }
+        if ($action === 'ext_features_get') { echo json_encode(['success' => true, 'states' => (object)getExtensionFeatureStates()]); exit; }
+        $body = json_decode(file_get_contents('php://input'), true) ?: [];
+        $ext = preg_replace('/\D/', '', (string)($body['ext'] ?? ''));
+        $errs = [];
+        foreach (['cf', 'cfb', 'cfu'] as $f) {
+            if (!array_key_exists($f, $body)) continue;
+            $r = setExtensionFeature($ext, $f, $body[$f]);
+            if (!$r['success']) $errs[] = strtoupper($f) . ': ' . $r['error'];
+        }
+        echo json_encode($errs ? ['success' => false, 'error' => implode(' | ', $errs)] : ['success' => true]);
         exit;
     }
 
@@ -1399,7 +1415,7 @@ if ($module === 'dashboard' && $action === 'view') {
 // Security Whitelist Router
 $allowed_modules = [
     'dashboard' => ['view_v1', 'view_v2', 'view'],
-    'ramais' => ['fop', 'editar_nome', 'gestao', 'grupos'],
+    'ramais' => ['fop', 'editar_nome', 'gestao', 'autoatendimento', 'grupos'],
     'troncos' => ['view'],
     'filas' => ['realtime', 'flowchart'],
     'relatorios' => ['ia_analytics', 'filas_stats', 'cdr_gravacoes', 'graphic_reports', 'relatorio_geral', 'relatorio_filas', 'pesquisa'],
@@ -3592,7 +3608,7 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
   }
   function greet(){
     started = true;
-    add('bot', '<b>Olá! Sou o assistente do seu PABX.</b><br>Consulto dados reais e posso:<br>• listar ligações de um ramal ou número<br>• contar quantas vezes um número ligou<br>• resumir o período (atendidas, TMA, TME)<br>• mostrar status de ramais e filas<br>• gerar o link de uma gravação<br><span style="color:#94a3b8">Experimente:</span><br>'
+    add('bot', '<b>Olá! Sou o assistente do seu PABX.</b><br>Consulto dados reais e posso:<br>• listar ligações de um ramal ou número<br>• contar quantas vezes um número ligou<br>• resumir o período (atendidas, TMA, TME)<br>• mostrar status de ramais e filas<br>• gerar o link de uma gravação<br>• ligar/desligar desvios de chamada (com a sua confirmação)<br><span style="color:#94a3b8">Experimente:</span><br>'
       + SUG.map(function(s){ return '<button type="button" class="ai-chip" data-q="'+esc(s)+'">'+esc(s)+'</button>'; }).join(''));
     body.querySelectorAll('.ai-chip').forEach(function(b){ b.onclick = function(){ send(b.getAttribute('data-q')); }; });
   }
