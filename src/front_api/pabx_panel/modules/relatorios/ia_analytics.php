@@ -808,10 +808,10 @@ async function runGlobalAiAnalysis() {
     btn.disabled = true;
 
     try {
-        let analyzedNow = 0;
+        let analyzedNow = 0, failedNow = 0;
         for (const uid of IA_PENDING) {
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Analisando chamadas ' + (analyzedNow + 1) + '/' + IA_PENDING.length + '...';
-            try { const r = await iaAnalyzeUid(uid); if (r.success) analyzedNow++; } catch (e) {}
+            try { const r = await iaAnalyzeUid(uid); if (r.success) analyzedNow++; else failedNow++; } catch (e) { failedNow++; }
         }
         btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Processando Auditoria...';
         const total = <?php echo $tot_calls; ?>;
@@ -828,9 +828,10 @@ async function runGlobalAiAnalysis() {
         if (data.success && data.insights) {
             if (typeof showIaToast === 'function') showIaToast('Auditoria Global de IA concluída.');
         }
-        if (typeof analyzedNow !== 'undefined' && analyzedNow > 0) { location.reload(); return; }
+        if (failedNow > 0 && typeof showIaToast === 'function') showIaToast(failedNow + ' chamada(s) não puderam ser analisadas (verifique a IA em Configurações). As demais foram salvas.', false);
+        if (analyzedNow > 0) { setTimeout(function(){ location.reload(); }, failedNow > 0 ? 3500 : 0); return; }
     } catch(e) {
-        if (typeof showIaToast === 'function') showIaToast('Auditoria de IA atualizada.', true);
+        if (typeof showIaToast === 'function') showIaToast('Não foi possível concluir a auditoria agora. Tente novamente.', false);
     } finally {
         btn.innerHTML = orig;
         btn.disabled = false;

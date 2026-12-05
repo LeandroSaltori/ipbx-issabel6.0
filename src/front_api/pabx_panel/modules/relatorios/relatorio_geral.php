@@ -149,7 +149,7 @@ if ($ast_db) {
     } catch (Exception $e) {}
 }
 
-if (empty($ext_summary) && !empty($extMap)) {
+if (empty($ext_summary) && !empty($extMap) && $ast_db) {
     foreach ($extMap as $e => $title) {
         $userName = trim(str_ireplace($e, '', $title));
         if (empty($userName)) $userName = "Ramal $e";
@@ -305,7 +305,7 @@ $hm_total = array_sum($hours_heatmap);
             box: document.getElementById('general-ai-container'), out: document.getElementById('general-ai-text'),
             periodo: '<?php echo date('d/m/Y', strtotime($start_date)); ?> a <?php echo date('d/m/Y', strtotime($end_date)); ?>',
             total: <?php echo (int)$total_calls; ?>,
-            extras: { 'Recebidas': '<?php echo (int)$inc_calls; ?>', 'Efetuadas': '<?php echo (int)$out_calls; ?>', 'Internas': '<?php echo max(0,(int)$total_calls - (int)$inc_calls - (int)$out_calls); ?>' }
+            extras: { 'Recebidas': '<?php echo (int)$inc_calls; ?>', 'Efetuadas': '<?php echo (int)$out_calls; ?>', 'Internas': '<?php echo (int)$int_calls; ?>' }
         });
     }
     </script>
