@@ -1415,14 +1415,14 @@ if ($module === 'dashboard' && $action === 'view') {
 // Security Whitelist Router
 $allowed_modules = [
     'dashboard' => ['view_v1', 'view_v2', 'view'],
-    'ramais' => ['fop', 'editar_nome', 'gestao', 'autoatendimento', 'grupos'],
+    'ramais' => ['fop', 'editar_nome', 'autoatendimento', 'grupos'],
     'troncos' => ['view'],
     'filas' => ['realtime', 'flowchart'],
     'relatorios' => ['ia_analytics', 'filas_stats', 'cdr_gravacoes', 'graphic_reports', 'relatorio_geral', 'relatorio_filas', 'pesquisa'],
     'whatsapp' => ['regras', 'historico', 'disparos', 'contatos'],
     'telefonia' => ['blacklist'],
     'manual' => ['view'],
-    'configuracoes' => ['ami', 'ia', 'api', 'usuarios', 'api_connection', 'smtp', 'logs', 'status', 'seguranca', 'monitor_ramais', 'chat_ia', 'console', 'mapa', 'assistente_whatsapp']
+    'configuracoes' => ['ia', 'api', 'usuarios', 'api_connection', 'smtp', 'logs', 'status', 'seguranca', 'monitor_ramais', 'chat_ia', 'console', 'mapa', 'assistente_whatsapp']
 ];
 
 if (!isset($allowed_modules[$module]) || !in_array($action, $allowed_modules[$module])) {
