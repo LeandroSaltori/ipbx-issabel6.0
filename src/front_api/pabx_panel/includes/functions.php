@@ -4297,38 +4297,38 @@ function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $f
     $todayStr = date('d/m/Y H:i:s');
     list($rangeStart, $rangeEnd, $periodLabel) = scheduledReportRange($period, $frequency);
     
-    // Buscar estatísticas reais do banco Asterisk
-    $sysConfig = function_exists('getIssabelSystemConfig') ? getIssabelSystemConfig() : ['mysqlrootpwd' => ''];
-    $dbAst = null;
+    // Chamadas reais do CDR da central (banco asteriskcdrdb, o mesmo que o Dashboard e os relatorios usam).
+    // Padrao do painel: so chamadas externas (clientes) e cada chamada contada uma vez, mesmo que tenha tocado em varios ramais.
     $calls = [];
     $totalCalls = 0;
     $answeredCalls = 0;
     $failedCalls = 0;
     $totalDurationSec = 0;
+    $dbError = '';
 
-    try {
-        $dbAst = new PDO("mysql:host=localhost;dbname=asterisk;charset=utf8", 'root', $sysConfig['mysqlrootpwd'], [
-            PDO::ATTR_TIMEOUT => 3,
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-        ]);
-    } catch (Exception $e) {}
-
-    if ($dbAst) {
+    $dbAst = function_exists('getAsteriskPdoConnection') ? getAsteriskPdoConnection('asteriskcdrdb') : null;
+    if (!$dbAst) {
+        $dbError = 'Não foi possível conectar ao banco de chamadas da central.';
+    } else {
         try {
-            // Totais reais e TODAS as chamadas do período no anexo (sem limite de linhas)
             @ini_set('memory_limit', '768M'); @set_time_limit(300);
-            $agg = $dbAst->prepare("SELECT COUNT(*) AS t, SUM(disposition='ANSWERED') AS a, COALESCE(SUM(billsec),0) AS b FROM cdr WHERE calldate >= :sd AND calldate < :ed");
+            $cond = cdrDedupCond(60, true) . ' AND ' . cdrTypeCond('external');
+            $agg = $dbAst->prepare("SELECT COUNT(*) AS t, COALESCE(SUM(disposition='ANSWERED'),0) AS a, COALESCE(SUM(billsec),0) AS b FROM cdr WHERE calldate >= :sd AND calldate < :ed AND $cond");
             $agg->execute([':sd' => $rangeStart, ':ed' => $rangeEnd]);
             $ag = $agg->fetch(PDO::FETCH_ASSOC);
             $totalCalls = (int)$ag['t']; $answeredCalls = (int)$ag['a']; $failedCalls = $totalCalls - $answeredCalls; $totalDurationSec = (int)$ag['b'];
-            $stmt = $dbAst->prepare("SELECT uniqueid, calldate, src, dst, disposition, duration, billsec FROM cdr WHERE calldate >= :sd AND calldate < :ed ORDER BY calldate DESC");
+            $stmt = $dbAst->prepare("SELECT uniqueid, calldate, src, dst, disposition, duration, billsec FROM cdr WHERE calldate >= :sd AND calldate < :ed AND $cond ORDER BY calldate DESC");
             $stmt->execute([':sd' => $rangeStart, ':ed' => $rangeEnd]);
             $calls = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        } catch (Exception $ex) {}
+        } catch (Exception $ex) {
+            $dbError = 'Erro ao ler as chamadas: ' . substr($ex->getMessage(), 0, 160);
+            $calls = []; $totalCalls = $answeredCalls = $failedCalls = $totalDurationSec = 0;
+        }
     }
+    if ($dbError !== '' && function_exists('pabx_log')) { try { pabx_log('system_errors', 'ERROR', $dbError . ' (' . $reportTitle . ')'); } catch (Throwable $e) {} }
 
     $totalMin = round($totalDurationSec / 60, 1);
-    $taxaAtendimento = $totalCalls > 0 ? round(($answeredCalls / $totalCalls) * 100, 1) : 100;
+    $taxaAtendimento = $totalCalls > 0 ? round(($answeredCalls / $totalCalls) * 100, 1) : 0;
 
     // 1. Gerar Anexo CSV com BOM UTF-8
     $csvData = "\xEF\xBB\xBF"; // UTF-8 BOM para Excel
@@ -4388,8 +4388,10 @@ function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $f
         </div>
         <div class="content">
             <p style="font-size: 13px; color: #e2e8f0; margin-top: 0;">Olá,</p>
-            <p style="font-size: 12px; color: #94a3b8;">Segue abaixo o resumo do relatório operacional gerado pelo PABX IPbx Prisma com os dados consolidados da operação de telefonia:</p>
+            <p style="font-size: 12px; color: #94a3b8;">Segue abaixo o resumo do relatório operacional gerado pelo PABX IPbx Prisma. Considera as chamadas de clientes (externas), contando cada chamada uma só vez:</p>
             
+            ' . ($dbError !== '' ? '<div style="background:#450a0a;border:1px solid #f43f5e;color:#fecdd3;padding:14px;border-radius:12px;font-size:12px;margin-bottom:16px;"><strong>⚠️ Este relatório NÃO pôde ser gerado.</strong><br>' . htmlspecialchars($dbError) . '<br>Os números não estão zerados: eles simplesmente não foram lidos. Avise o suporte se isso se repetir.</div>' : '') . '
+            ' . ($dbError === '' && $totalCalls === 0 ? '<div style="background:#0f172a;border:1px solid #334155;color:#94a3b8;padding:12px;border-radius:12px;font-size:12px;margin-bottom:16px;">Sem chamadas de clientes (externas) neste período.</div>' : '') . '
             <div class="stats-grid">
                 <div class="stat-card">
                     <span class="stat-value">' . $totalCalls . '</span>
@@ -4450,9 +4452,10 @@ function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $f
 </html>';
 
     return [
-        'stats' => ['periodo' => $periodLabel, 'total' => $totalCalls, 'atendidas' => $answeredCalls, 'nao_atendidas' => $failedCalls, 'minutos' => $totalMin],
+        'error' => $dbError,
+        'stats' => $dbError !== '' ? [] : ['periodo' => $periodLabel, 'total' => $totalCalls, 'atendidas' => $answeredCalls, 'nao_atendidas' => $failedCalls, 'minutos' => $totalMin],
         'body_html' => $html,
-        'attachments' => [
+        'attachments' => $dbError !== '' ? [] : [
             [
                 'name'    => $filename,
                 'content' => $csvData,

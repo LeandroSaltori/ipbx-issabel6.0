@@ -49,6 +49,7 @@ foreach ($schedules as &$s) {
         $st = $payload['stats'] ?? [];
         $txt = "📊 *{$s['title']}*\n" . (empty($st) ? '' :
               "Período: {$st['periodo']}\nChamadas: {$st['total']} | Atendidas: {$st['atendidas']} | Não atendidas: {$st['nao_atendidas']}\nTempo falado: {$st['minutos']} min");
+        if (!empty($payload['error'])) $txt = "⚠️ *{$s['title']}* não pôde ser gerado agora: {$payload['error']}\nOs números não estão zerados, eles não foram lidos.";
         $r = sendWhatsAppAPI($s['whatsapp_to'], $txt, 'REL_AGENDADO', 'GERAL', 'RELATORIO_AGENDADO');
         echo "    WhatsApp: " . (!empty($r['success']) ? 'OK' : 'FALHOU') . "\n";
         if (!empty($r['success']) && !empty($payload['attachments'][0]['content'])) {
