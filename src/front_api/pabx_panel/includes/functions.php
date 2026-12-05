@@ -6373,7 +6373,29 @@ function aiAuditRules($kind = null) {
 
 function aiAuditNormalize($t) {
     $t = mb_strtolower((string)$t, 'UTF-8');
+    // sem diferenciar acentos: "nao" acha "não", "reclamacao" acha "reclamação" (a transcrição nem sempre acentua igual ao que se digita)
+    $t = strtr($t, ['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','ä'=>'a','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','í'=>'i','ì'=>'i','î'=>'i','ï'=>'i','ó'=>'o','ò'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ú'=>'u','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c']);
     return preg_replace('/\s+/u', ' ', $t);
+}
+
+/** Reaplica as palavras-chave atuais às transcrições já salvas (sem nova chamada à IA). Devolve quantas análises foram atualizadas. */
+function aiAuditReapplyAll() {
+    global $db;
+    if (!$db) return 0;
+    aiAuditEnsureSchema();
+    $n = 0;
+    try {
+        $rows = $db->query("SELECT uniqueid, transcript FROM call_ai_analysis WHERE transcript IS NOT NULL AND transcript <> ''")->fetchAll(PDO::FETCH_ASSOC);
+        $up = $db->prepare("UPDATE call_ai_analysis SET topics=?, risks=?, checklist=?, qa_score=? WHERE uniqueid=?");
+        $db->beginTransaction();
+        foreach ($rows as $r) {
+            $a = aiAuditApplyRules($r['transcript']);
+            $up->execute([json_encode($a['topics'], JSON_UNESCAPED_UNICODE), json_encode($a['risks'], JSON_UNESCAPED_UNICODE), json_encode($a['checklist'], JSON_UNESCAPED_UNICODE), $a['qa_score'], $r['uniqueid']]);
+            $n++;
+        }
+        $db->commit();
+    } catch (Throwable $e) { try { $db->rollBack(); } catch (Throwable $e2) {} return 0; }
+    return $n;
 }
 
 /** Aplica as regras salvas à transcrição. Verificação por palavra-chave no texto inteiro (sem separar quem falou). */

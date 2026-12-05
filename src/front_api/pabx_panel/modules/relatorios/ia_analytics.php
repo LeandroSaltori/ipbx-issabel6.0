@@ -28,11 +28,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action_ia_rule']) && 
     $kws  = trim(preg_replace('/\s*,\s*/', ', ', preg_replace('/[\r\n;]+/', ',', $_POST['rule_keywords'] ?? '')), ", ");
     if ($op === 'delete' && $rid) {
         $db->prepare("DELETE FROM ia_audit_rules WHERE id = ?")->execute([$rid]);
-        $rules_msg = 'Regra removida.';
+        $rules_msg = 'Regra removida. ' . (($__n = aiAuditReapplyAll()) > 0 ? "Reaplicada em $__n análise(s) já feitas." : '');
     } elseif ($op === 'save' && $lbl !== '' && $kws !== '') {
         if ($rid) $db->prepare("UPDATE ia_audit_rules SET label=?, keywords=?, enabled=? WHERE id=?")->execute([$lbl, $kws, isset($_POST['rule_enabled']) ? 1 : 0, $rid]);
         else      $db->prepare("INSERT INTO ia_audit_rules (kind, label, keywords, enabled) VALUES (?,?,?,1)")->execute([$kind, $lbl, $kws]);
-        $rules_msg = 'Regra salva. Vale para as próximas análises (use "Reanalisar" para reaplicar nas já feitas).';
+        $__n = aiAuditReapplyAll();
+        $rules_msg = 'Regra salva' . ($__n > 0 ? ' e reaplicada em ' . $__n . ' análise(s) já feitas (sem gastar IA).' : '. Vale para as próximas análises.');
     } elseif ($op === 'save') {
         $rules_msg = 'Informe o nome e ao menos uma palavra-chave.';
     }
