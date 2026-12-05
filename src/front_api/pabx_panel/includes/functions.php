@@ -4292,8 +4292,198 @@ function scheduledReportRange($period = '', $frequency = 'diario') {
     }
 }
 
+// ─── Relatórios agendados: conteúdo específico de cada tipo (usa o mesmo período escolhido no agendamento) ───
+function schedHtmlTable(array $headers, array $rows, $empty = 'Sem registros no período.') {
+    $h = '<table><thead><tr>';
+    foreach ($headers as $t) $h .= '<th>' . htmlspecialchars($t) . '</th>';
+    $h .= '</tr></thead><tbody>';
+    if (!$rows) $h .= '<tr><td colspan="' . count($headers) . '" style="text-align:center;color:#64748b;">' . htmlspecialchars($empty) . '</td></tr>';
+    foreach ($rows as $r) { $h .= '<tr>'; foreach ($r as $c) $h .= '<td>' . htmlspecialchars((string)$c) . '</td>'; $h .= '</tr>'; }
+    return $h . '</tbody></table>';
+}
+function schedCsv(array $headers, array $rows) {
+    $o = "\xEF\xBB\xBF" . implode(',', array_map(function ($x) { return '"' . str_replace('"', '""', $x) . '"'; }, $headers)) . "\n";
+    foreach ($rows as $r) $o .= implode(',', array_map(function ($x) { return '"' . str_replace('"', '""', (string)$x) . '"'; }, $r)) . "\n";
+    return $o;
+}
+function schedBar($label, $val, $max, $color = '#38bdf8') {
+    $w = $max > 0 ? max(2, (int)round($val / $max * 100)) : 0;
+    return '<tr><td style="width:70px;">' . htmlspecialchars($label) . '</td><td><div style="background:' . $color . ';height:12px;border-radius:6px;width:' . $w . '%;"></div></td><td style="width:50px;text-align:right;">' . (int)$val . '</td></tr>';
+}
+function schedFmtSec($s) { $s = (int)$s; return sprintf('%02d:%02d:%02d', intdiv($s, 3600), intdiv($s % 3600, 60), $s % 60); }
+
+// Estatísticas de fila do período (queue_log; se a central não registra fila nele, cai para o CDR). Retorna ['queues'=>[], 'agents'=>[], 'source'=>'', 'error'=>'']
+function schedQueueStats($dbAst, $rangeStart, $rangeEnd) {
+    $qmap = function_exists('getQueuesMap') ? getQueuesMap() : [];
+    $emap = function_exists('getExtensionsMap') ? getExtensionsMap() : [];
+    $sd = strtotime($rangeStart); $ed = strtotime($rangeEnd) - 1;
+    $dbs = [$dbAst];
+    if (function_exists('getAsteriskPdoConnection')) { $d2 = @getAsteriskPdoConnection('asterisk'); if ($d2) $dbs[] = $d2; }
+    $q = []; $ag = []; $found = false; $lastErr = '';
+    foreach ($dbs as $pdo) {
+        foreach (['queue_log', 'queuelog'] as $tbl) {
+            foreach (['queuename', 'queue'] as $qcol) {
+                try {
+                    $st = $pdo->prepare("SELECT $qcol AS qn, event AS ev, agent, COUNT(*) AS n, SUM(CAST(data1 AS UNSIGNED)) AS d1, SUM(CAST(data2 AS UNSIGNED)) AS d2 FROM $tbl
+                        WHERE ((time BETWEEN :s1 AND :e1) OR (CAST(time AS UNSIGNED) BETWEEN :s2 AND :e2)) AND event IN ('CONNECT','COMPLETECALLER','COMPLETEAGENT','ABANDON','EXITWITHTIMEOUT','EXITEMPTY','RINGNOANSWER') GROUP BY $qcol, event, agent");
+                    $st->execute([':s1' => date('Y-m-d H:i:s', $sd), ':e1' => date('Y-m-d H:i:s', $ed), ':s2' => $sd, ':e2' => $ed]);
+                    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+                    $found = true;
+                    foreach ($rows as $r) {
+                        $qn = trim($r['qn']); if ($qn === '' || $qn === 'NONE') continue;
+                        if (!isset($q[$qn])) $q[$qn] = ['name' => $qmap[$qn] ?? ('Fila ' . $qn), 'answered' => 0, 'abandoned' => 0, 'wait' => 0, 'talk' => 0, 'ringna' => 0];
+                        $e = strtoupper($r['ev']); $n = (int)$r['n'];
+                        $a = preg_replace('/\D/', '', (string)$r['agent']);
+                        if ($e === 'CONNECT') { $q[$qn]['answered'] += $n; $q[$qn]['wait'] += (int)$r['d1']; }
+                        elseif ($e === 'COMPLETECALLER' || $e === 'COMPLETEAGENT') { $q[$qn]['talk'] += (int)$r['d2']; if ($a !== '') { $ag[$a][$qn]['talk'] = ($ag[$a][$qn]['talk'] ?? 0) + (int)$r['d2']; } }
+                        elseif ($e === 'RINGNOANSWER') { $q[$qn]['ringna'] += $n; }
+                        else $q[$qn]['abandoned'] += $n;
+                        if ($e === 'CONNECT' && $a !== '') $ag[$a][$qn]['calls'] = ($ag[$a][$qn]['calls'] ?? 0) + $n;
+                    }
+                    if ($q) break 3;
+                    break;
+                } catch (Exception $ex) { $lastErr = $ex->getMessage(); }
+            }
+        }
+        if ($q) break;
+    }
+    $source = 'Registro de filas da central (queue_log)';
+    if (!$q && $qmap) {
+        try {
+            $in = "'" . implode("','", array_map('addslashes', array_keys($qmap))) . "'";
+            $st = $dbAst->prepare("SELECT dst, SUM(disposition='ANSWERED') AS a, SUM(disposition<>'ANSWERED') AS f, SUM(CASE WHEN disposition='ANSWERED' THEN billsec ELSE 0 END) AS b FROM cdr WHERE calldate >= :sd AND calldate < :ed AND dst IN ($in) GROUP BY dst");
+            $st->execute([':sd' => $rangeStart, ':ed' => $rangeEnd]);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $q[$r['dst']] = ['name' => $qmap[$r['dst']] ?? ('Fila ' . $r['dst']), 'answered' => (int)$r['a'], 'abandoned' => (int)$r['f'], 'wait' => 0, 'talk' => (int)$r['b'], 'ringna' => 0];
+            }
+            $found = true; $source = 'Registro de chamadas (CDR) — esta central não grava o histórico detalhado de filas, então o tempo de espera não está disponível';
+        } catch (Exception $ex) { $lastErr = $ex->getMessage(); }
+    }
+    if (!$found) return ['queues' => [], 'agents' => [], 'source' => '', 'error' => 'Não foi possível ler o histórico de filas da central' . ($lastErr ? ' (' . substr($lastErr, 0, 120) . ')' : '') . '.'];
+    ksort($q);
+    return ['queues' => $q, 'agents' => $ag, 'source' => $source, 'error' => '', 'ext' => $emap];
+}
+
+// Totais por direção, por ramal e por hora (mesma lógica do "Relatório Geral")
+function schedGeneralStats($dbAst, $rangeStart, $rangeEnd) {
+    $dd = cdrDedupCond(60, true);
+    $out = ['dir' => [], 'ext' => [], 'hours' => array_fill(0, 24, 0)];
+    $st = $dbAst->prepare("SELECT COUNT(*) total,
+        SUM(CASE WHEN dst REGEXP '^[0-9]{3,4}$' AND src REGEXP '^[0-9]{3,4}$' THEN 1 ELSE 0 END) internal,
+        SUM(CASE WHEN src REGEXP '^[0-9]{3,4}$' AND NOT dst REGEXP '^[0-9]{3,4}$' THEN 1 ELSE 0 END) outgoing,
+        SUM(CASE WHEN NOT src REGEXP '^[0-9]{3,4}$' THEN 1 ELSE 0 END) incoming,
+        SUM(CASE WHEN NOT src REGEXP '^[0-9]{3,4}$' THEN billsec ELSE 0 END) inc_sec,
+        SUM(CASE WHEN src REGEXP '^[0-9]{3,4}$' AND NOT dst REGEXP '^[0-9]{3,4}$' THEN billsec ELSE 0 END) out_sec,
+        SUM(CASE WHEN dst REGEXP '^[0-9]{3,4}$' AND src REGEXP '^[0-9]{3,4}$' THEN billsec ELSE 0 END) int_sec
+        FROM cdr WHERE calldate >= :sd AND calldate < :ed AND $dd");
+    $st->execute([':sd' => $rangeStart, ':ed' => $rangeEnd]);
+    $out['dir'] = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+    $st = $dbAst->prepare("SELECT CASE WHEN src REGEXP '^[0-9]{3,4}$' THEN src WHEN dst REGEXP '^[0-9]{3,4}$' THEN dst ELSE 'Outros' END ext_num,
+        SUM(CASE WHEN dst REGEXP '^[0-9]{3,4}$' AND NOT src REGEXP '^[0-9]{3,4}$' THEN 1 ELSE 0 END) inc_cnt,
+        SUM(CASE WHEN src REGEXP '^[0-9]{3,4}$' THEN 1 ELSE 0 END) out_cnt,
+        SUM(CASE WHEN dst REGEXP '^[0-9]{3,4}$' AND NOT src REGEXP '^[0-9]{3,4}$' THEN billsec ELSE 0 END) inc_sec,
+        SUM(CASE WHEN src REGEXP '^[0-9]{3,4}$' THEN billsec ELSE 0 END) out_sec
+        FROM cdr WHERE calldate >= :sd AND calldate < :ed AND $dd GROUP BY ext_num ORDER BY ext_num");
+    $st->execute([':sd' => $rangeStart, ':ed' => $rangeEnd]);
+    $out['ext'] = $st->fetchAll(PDO::FETCH_ASSOC);
+    $st = $dbAst->prepare("SELECT HOUR(calldate) h, COUNT(*) n FROM cdr WHERE calldate >= :sd AND calldate < :ed AND $dd AND NOT (LENGTH(src) <= 4 AND LENGTH(dst) <= 4) GROUP BY HOUR(calldate)");
+    $st->execute([':sd' => $rangeStart, ':ed' => $rangeEnd]);
+    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) $out['hours'][(int)$r['h']] = (int)$r['n'];
+    return $out;
+}
+
+// Monta o bloco específico do tipo de relatório. Retorna ['html'=>, 'attachments'=>[], 'error'=>'', 'hide_calls'=>bool]
+function scheduledReportExtra($type, $dbAst, $rangeStart, $rangeEnd, $periodLabel, $totalCalls, $answered, $totalSec) {
+    $res = ['html' => '', 'attachments' => [], 'error' => '', 'hide_calls' => false];
+    $h3 = function ($t) { return '<h3 style="font-size:12px;color:#f8fafc;margin:18px 0 8px;">' . htmlspecialchars($t) . '</h3>'; };
+    $note = function ($t) { return '<p style="font-size:11px;color:#94a3b8;">' . htmlspecialchars($t) . '</p>'; };
+    $slug = date('Y-m-d', strtotime($rangeStart));
+    try {
+        if ($type === 'Relatório Completo de Filas' || $type === 'Resumo de Filas PABX') {
+            $res['hide_calls'] = true;
+            $s = schedQueueStats($dbAst, $rangeStart, $rangeEnd);
+            if ($s['error'] !== '') { $res['error'] = $s['error']; return $res; }
+            $rows = []; $csv = []; $tA = $tB = 0;
+            foreach ($s['queues'] as $qn => $v) {
+                $tot = $v['answered'] + $v['abandoned']; $tA += $v['answered']; $tB += $v['abandoned'];
+                $pct = $tot > 0 ? round($v['answered'] / $tot * 100, 1) . '%' : '—';
+                $tme = $v['answered'] > 0 && $v['wait'] > 0 ? schedFmtSec(round($v['wait'] / $v['answered'])) : ($v['wait'] > 0 ? '—' : 'Sem informação');
+                $tma = $v['answered'] > 0 && $v['talk'] > 0 ? schedFmtSec(round($v['talk'] / $v['answered'])) : 'Sem informação';
+                $rows[] = [$qn . ' - ' . $v['name'], $tot, $v['answered'], $v['abandoned'], $pct, $tme, $tma];
+            }
+            $hd = ['Fila', 'Recebidas', 'Atendidas', 'Abandonadas', '% Atendimento', 'Espera média', 'Conversa média'];
+            $res['html'] .= $h3('Desempenho por fila') . schedHtmlTable($hd, $rows, 'Nenhuma chamada de fila no período.') . $note('Fonte: ' . $s['source'] . '.');
+            $res['attachments'][] = ['name' => "Filas_resumo_{$slug}.csv", 'content' => schedCsv($hd, $rows), 'type' => 'text/csv'];
+            if ($type === 'Relatório Completo de Filas') {
+                $arows = [];
+                foreach ($s['agents'] as $a => $perQ) foreach ($perQ as $qn => $v) {
+                    $calls = $v['calls'] ?? 0; $talk = $v['talk'] ?? 0;
+                    $nm = isset($s['ext'][$a]) ? trim(preg_replace('/^[\s\-:]+/', '', str_ireplace($a, '', $s['ext'][$a]))) : '';
+                    $arows[] = [$a . ($nm !== '' ? ' - ' . $nm : ''), $qn . ' - ' . ($s['queues'][$qn]['name'] ?? ''), $calls, schedFmtSec($talk)];
+                }
+                usort($arows, function ($x, $y) { return $y[2] <=> $x[2]; });
+                $ah = ['Atendente', 'Fila', 'Chamadas atendidas', 'Tempo falado'];
+                $res['html'] .= $h3('Atendimento por agente') . schedHtmlTable($ah, array_slice($arows, 0, 30), 'Sem atendimentos por agente neste período (a central não registrou o agente).');
+                $res['attachments'][] = ['name' => "Filas_agentes_{$slug}.csv", 'content' => schedCsv($ah, $arows), 'type' => 'text/csv'];
+            }
+        } elseif ($type === 'Relatórios Gráficos' || $type === 'Relatório Geral & Heatmap') {
+            $res['hide_calls'] = true;
+            $g = schedGeneralStats($dbAst, $rangeStart, $rangeEnd);
+            $d = $g['dir']; $emap = function_exists('getExtensionsMap') ? getExtensionsMap() : [];
+            $inc = (int)($d['incoming'] ?? 0); $outc = (int)($d['outgoing'] ?? 0); $int = (int)($d['internal'] ?? 0);
+            $dh = ['Tipo', 'Chamadas', 'Tempo falado'];
+            $drows = [['Recebidas (clientes)', $inc, schedFmtSec($d['inc_sec'] ?? 0)], ['Efetuadas', $outc, schedFmtSec($d['out_sec'] ?? 0)], ['Internas', $int, schedFmtSec($d['int_sec'] ?? 0)]];
+            $res['html'] .= $h3('Chamadas por tipo') . schedHtmlTable($dh, $drows);
+            $erows = [];
+            foreach ($g['ext'] as $r) {
+                $e = trim($r['ext_num']); if ($e === 'Outros' || $e === '' || !isset($emap[$e])) continue;
+                $nm = trim(preg_replace('/^[\s\-:]+/', '', str_ireplace($e, '', $emap[$e])));
+                $erows[] = [$e . ($nm !== '' ? ' - ' . $nm : ''), (int)$r['inc_cnt'], (int)$r['out_cnt'], schedFmtSec($r['inc_sec']), schedFmtSec($r['out_sec'])];
+            }
+            $eh = ['Ramal', 'Recebidas', 'Efetuadas', 'Tempo recebidas', 'Tempo efetuadas'];
+            $res['html'] .= $h3('Resumo por ramal') . schedHtmlTable($eh, $erows, 'Nenhum ramal cadastrado teve chamadas no período.');
+            $res['attachments'][] = ['name' => "Ramais_{$slug}.csv", 'content' => schedCsv($eh, $erows), 'type' => 'text/csv'];
+            $max = max(1, max($g['hours'])); $hb = ''; $hrows = [];
+            foreach ($g['hours'] as $hr => $n) { $hrows[] = [sprintf('%02d:00', $hr), $n]; if ($n > 0 || ($hr >= 8 && $hr <= 18)) $hb .= schedBar(sprintf('%02d:00', $hr), $n, $max, $n == $max && $n > 0 ? '#f59e0b' : '#38bdf8'); }
+            $res['html'] .= $h3($type === 'Relatório Geral & Heatmap' ? 'Mapa de calor por horário (chamadas de clientes)' : 'Chamadas por horário') . '<table><tbody>' . $hb . '</tbody></table>';
+            $res['attachments'][] = ['name' => "Horarios_{$slug}.csv", 'content' => schedCsv(['Hora', 'Chamadas'], $hrows), 'type' => 'text/csv'];
+            if ($type === 'Relatórios Gráficos') {
+                $s = schedQueueStats($dbAst, $rangeStart, $rangeEnd);
+                if ($s['error'] === '' && $s['queues']) {
+                    $qm = max(1, max(array_map(function ($v) { return $v['answered'] + $v['abandoned']; }, $s['queues']))); $qb = '';
+                    foreach ($s['queues'] as $qn => $v) $qb .= schedBar($qn . ' ' . $v['name'], $v['answered'] + $v['abandoned'], $qm, '#a78bfa');
+                    $res['html'] .= $h3('Chamadas por fila') . '<table><tbody>' . $qb . '</tbody></table>';
+                }
+            }
+        } elseif ($type === 'IA Analytics') {
+            $res['hide_calls'] = true;
+            $g = schedGeneralStats($dbAst, $rangeStart, $rangeEnd);
+            $pk = array_keys($g['hours'], max($g['hours'])); $peak = max($g['hours']) > 0 ? sprintf('%02d:00', $pk[0]) : null;
+            $s = schedQueueStats($dbAst, $rangeStart, $rangeEnd);
+            $facts = aiFactInsights($totalCalls, $answered, null, null);
+            if ($peak) $facts[] = "Horário de maior movimento (chamadas de clientes): $peak, com " . max($g['hours']) . ' chamadas.';
+            $extras = [];
+            if ($s['error'] === '') foreach ($s['queues'] as $qn => $v) { $extras[] = "Fila {$v['name']}: {$v['answered']} atendidas, {$v['abandoned']} abandonadas"; $facts[] = "Fila {$v['name']}: {$v['answered']} atendidas e {$v['abandoned']} abandonadas."; }
+            $insights = []; $label = 'Métricas reais do PABX (IA não configurada ou indisponível)';
+            $cfg = function_exists('aiGetConfig') ? aiGetConfig('insights') : ['key' => '', 'enabled' => false];
+            if ($cfg['key'] !== '' && $cfg['enabled'] && $totalCalls > 0) {
+                $r = aiChatCompletion('Você é analista de PABX IP. Retorne apenas JSON puro no formato {"insights": ["...","...","..."]}, com no máximo 4 itens curtos, objetivos e em português. Use somente os números informados; não invente dados.',
+                    "Período: $periodLabel. Chamadas de clientes: $totalCalls; atendidas: $answered. " . ($peak ? "Pico de movimento às $peak. " : '') . ($extras ? 'Filas: ' . implode('; ', $extras) . '.' : ''), 30, $cfg);
+                if (!empty($r['ok'])) { $insights = aiParseInsights($r['text']); if ($insights) $label = "Análise por IA ({$cfg['provider']})"; }
+            }
+            if (!$insights) $insights = $facts;
+            $li = ''; foreach ($insights as $i) $li .= '<li style="margin-bottom:6px;">' . htmlspecialchars($i) . '</li>';
+            $res['html'] .= $h3('Análise do período') . '<ul style="font-size:12px;color:#e2e8f0;padding-left:18px;">' . $li . '</ul>' . $note($label . '. Baseada nos mesmos números das telas de relatório.');
+            if (function_exists('aiSaveHistory')) aiSaveHistory($label === 'Métricas reais do PABX (IA não configurada ou indisponível)' ? 'metricas' : $cfg['provider'], $label === 'Métricas reais do PABX (IA não configurada ou indisponível)' ? 'sem-ia' : $cfg['model'], $insights, 'IA Analytics (agendado)', $periodLabel);
+        }
+    } catch (Exception $ex) {
+        $res['error'] = 'Erro ao montar o relatório: ' . substr($ex->getMessage(), 0, 160);
+    }
+    return $res;
+}
+
 function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $frequency = 'diario') {
-    if ($reportType === 'Resumo Diário' && function_exists('dsSchedulePayload')) return dsSchedulePayload();
+    if ($reportType === 'Resumo Diário' && function_exists('dsSchedulePayload')) return dsSchedulePayload($period, $frequency);
     $todayStr = date('d/m/Y H:i:s');
     list($rangeStart, $rangeEnd, $periodLabel) = scheduledReportRange($period, $frequency);
     
@@ -4327,6 +4517,11 @@ function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $f
     }
     if ($dbError !== '' && function_exists('pabx_log')) { try { pabx_log('system_errors', 'ERROR', $dbError . ' (' . $reportTitle . ')'); } catch (Throwable $e) {} }
 
+    $extra = ['html' => '', 'attachments' => [], 'error' => '', 'hide_calls' => false];
+    if ($dbError === '' && $dbAst) {
+        $extra = scheduledReportExtra($reportType, $dbAst, $rangeStart, $rangeEnd, $periodLabel, $totalCalls, $answeredCalls, $totalDurationSec);
+        if ($extra['error'] !== '') $dbError = $extra['error'];
+    }
     $totalMin = round($totalDurationSec / 60, 1);
     $taxaAtendimento = $totalCalls > 0 ? round(($answeredCalls / $totalCalls) * 100, 1) : 0;
 
@@ -4407,6 +4602,8 @@ function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $f
                 </div>
             </div>
 
+            ' . $extra['html'] . '
+            ' . ($extra['hide_calls'] ? '<div style="display:none">' : '') . '
             <h3 style="font-size: 12px; color: #f8fafc; margin-bottom: 8px;">Últimas 10 chamadas do período:</h3>
             <table>
                 <thead>
@@ -4439,6 +4636,7 @@ function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $f
 
     $html .= '</tbody>
             </table>
+            ' . ($extra['hide_calls'] ? '</div>' : '') . '
 
             <div class="attachment-note">
                 📎 <strong>Arquivo Anexo Disponível:</strong> O relatório detalhado completo foi exportado e está anexado a este e-mail no formato <code>' . htmlspecialchars($filename) . '</code> para abertura no Excel ou Google Sheets.
@@ -4455,13 +4653,11 @@ function buildScheduledReportPayload($reportTitle, $reportType, $period = '', $f
         'error' => $dbError,
         'stats' => $dbError !== '' ? [] : ['periodo' => $periodLabel, 'total' => $totalCalls, 'atendidas' => $answeredCalls, 'nao_atendidas' => $failedCalls, 'minutos' => $totalMin],
         'body_html' => $html,
-        'attachments' => $dbError !== '' ? [] : [
-            [
+        'attachments' => $dbError !== '' ? [] : array_merge($extra['hide_calls'] ? [] : [[
                 'name'    => $filename,
                 'content' => $csvData,
                 'type'    => 'text/csv'
-            ]
-        ]
+            ]], $extra['attachments'])
     ];
 }
 
