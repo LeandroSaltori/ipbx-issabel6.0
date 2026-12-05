@@ -787,9 +787,6 @@ if ($ast_db) {
                     <span class="text-xs font-bold text-slate-300 block">Nenhuma fila receptiva em atendimento no momento</span>
                     <span class="text-[11px] text-slate-500 block mt-1">As chamadas entram diretamente para os ramais dos operadores.</span>
                 </div>
-                <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] font-bold">
-                    <a href="index.php?module=filas&action=agentes" class="text-brand-400 hover:underline">Ver Gestão de Filas <i class="fa-solid fa-chevron-right text-[8px]"></i></a>
-                </div>
             </div>
         <?php endif; ?>
 

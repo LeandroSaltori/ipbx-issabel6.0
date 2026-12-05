@@ -897,21 +897,6 @@ function fopSpyCall(targetExt, type) {
         .catch(err => alert('Erro: ' + err.message));
 }
 
-function fopPauseMember(queueNum, iface, isPaused) {
-    let reason = 'Pausa Operacional';
-    if (!isPaused) {
-        reason = prompt('Motivo da pausa (Almoço, Reunião, Banheiro...):', 'Almoço');
-        if (reason === null) return;
-        reason = reason || 'Pausa Operacional';
-    }
-    fetch(`index.php?api_action=fop_action&type=pause_queue_agent&queue=${encodeURIComponent(queueNum)}&interface=${encodeURIComponent(iface)}&paused=${isPaused ? 0 : 1}&reason=${encodeURIComponent(reason)}`)
-        .then(r => r.json())
-        .then(d => {
-            if (!d.success) alert('Erro: ' + (d.error || d.message || 'Falha ao alterar pausa'));
-            if (typeof updateIntegratedQueues === 'function') updateIntegratedQueues();
-        })
-        .catch(err => alert('Erro: ' + err.message));
-}
 
 function fopHangupCall(channel) {
     if (!channel || !FOP_CAN_SUPERVISE) return;

@@ -428,7 +428,7 @@ if (empty($currentPbxToken) && !empty($currentPbxPass) && $_SERVER['REQUEST_METH
                         <h3 class="text-base font-bold text-slate-100 flex items-center gap-2">
                             Conexão REST API PABX (`pbxapi`)
                         </h3>
-                        <p class="text-xs text-slate-400">Comunicação local via HTTPS/JWT (Click-to-Call, FOP, Blacklist e Pausas)</p>
+                        <p class="text-xs text-slate-400">Comunicação local via HTTPS/JWT (Click-to-Call, FOP e Blacklist)</p>
                     </div>
                 </div>
                 <div>

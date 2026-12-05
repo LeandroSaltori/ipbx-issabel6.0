@@ -57,10 +57,6 @@ add('assistente', 'Enviar relatório por WhatsApp',
   fig('as3-env', 'index.php?module=dashboard', 'O envio só acontece depois do seu Confirmar (exemplo).', ['Pedido de envio.', 'Cartão com destinatário e texto.', 'Confirmar envia; Cancelar descarta.'],
       [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot', pos='tl'), m(3, sel='.ai-chip[data-ok="1"]', pos='b')],
       steps=CHAT(('me', 'envie o resumo de hoje para a Carlos'), ('bot', '<b>Confirmar ação?</b><br>Enviar WhatsApp para Carlos Almeida: "Resumo de hoje: 12 chamadas, 9 atendidas, 3 perdidas."<br><button type="button" class="ai-chip" data-ok="1">Confirmar</button><button type="button" class="ai-chip" data-ok="0">Cancelar</button>')), minw=520))
-add('assistente', 'Sugerir recursos nos ramais',
-  fig('as4-sug', 'index.php?module=dashboard', 'O assistente propõe e você confirma (exemplo).', ['Pedido.', 'Proposta de alteração com Confirmar e Cancelar.'],
-      [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot', pos='tl')],
-      steps=CHAT(('me', 'ative o aviso de chamada perdida no ramal 202'), ('bot', '<b>Confirmar ação?</b><br>Ativar "aviso de perdida externa" no ramal 202 (João Pereira).<br><button type="button" class="ai-chip" data-ok="1">Confirmar</button><button type="button" class="ai-chip" data-ok="0">Cancelar</button>')), minw=520))
 add('assistente', 'Alterar ramais pelo assistente',
   fig('as5-alt', 'index.php?module=dashboard', 'Renomear ou cadastrar celular pelo chat (exemplo).', ['Pedido com nome e celular.', 'Cartão do que vai mudar; só aplica depois do Confirmar.'],
       [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot', pos='tl')],

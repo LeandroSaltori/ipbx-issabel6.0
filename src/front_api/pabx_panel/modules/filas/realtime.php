@@ -267,7 +267,6 @@ async function loadQueuesRealtime(isSilent = false) {
                             <span class="text-[10px] text-rose-400 font-mono">Espera: ${c.wait_time}</span>
                         </div>
                     </div>
-                    <button onclick="fopPauseAgent('${q.queue_number}','${c.channel}',0)" class="px-2 py-1 bg-brand-600 hover:bg-brand-500 text-white rounded text-[9px] font-bold transition shrink-0">Capturar</button>
                 </div>
             `;
             }).join('') : '<div class="text-slate-500 text-xs italic py-1">Nenhum cliente aguardando.</div>';

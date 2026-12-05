@@ -316,41 +316,6 @@ function executeAsteriskAMICommandRaw($action, $params = []) {
 }
 
 
-/**
- * Pausa / despausa um membro (agente) de uma fila via AMI (QueuePause).
- * $paused = 1 pausa, 0 despausa. $pause é mantido apenas por compatibilidade.
- */
-function pauseAsteriskQueueMember($queue, $iface, $pause = true, $paused = 1, $reason = 'Pausa Operacional') {
-    $queue  = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)$queue);
-    $iface  = preg_replace('/[^0-9A-Za-z_\-\/@.]/', '', (string)$iface);
-    $reason = trim(preg_replace('/[\r\n]+/', ' ', (string)$reason));
-    if ($queue === '' || $iface === '') {
-        return ['success' => false, 'error' => 'Fila ou interface inválida.'];
-    }
-
-    $params = [
-        'Interface' => $iface,
-        'Paused'    => ((int)$paused === 1) ? 'true' : 'false',
-        'Queue'     => $queue,
-    ];
-    if ((int)$paused === 1 && $reason !== '') {
-        $params['Reason'] = $reason;
-    }
-
-    $res = executeAsteriskAMICommand('QueuePause', $params);
-    if (empty($res['success'])) {
-        return ['success' => false, 'error' => $res['error'] ?? 'Falha ao comunicar com o AMI.'];
-    }
-    $raw = $res['response'] ?? '';
-    if (stripos($raw, 'Response: Success') !== false) {
-        return ['success' => true, 'error' => ''];
-    }
-    $msg = 'PABX recusou a ação.';
-    if (preg_match('/Message:\s*(.+)/i', $raw, $m)) $msg = trim($m[1]);
-    return ['success' => false, 'error' => $msg];
-}
-
-
 function getIssabelSystemConfig() {
     return getPABXSystemConfig();
 }
@@ -6787,11 +6752,6 @@ function aiChatToolDefs() {
         $fn('recording_link', 'Gera link temporário (7 dias) da gravação de uma chamada pelo uniqueid retornado em search_calls.', [
             'uniqueid' => ['type' => 'string'],
         ], ['uniqueid']),
-        $fn('propose_extension_feature', 'Propõe ligar/desligar Não Perturbe (dnd) ou desvio (cf incondicional, cfb ocupado, cfu indisponível) de um ramal. NÃO executa: o usuário precisa clicar em Confirmar. value: para dnd use on/off; para desvios, o número de destino (vazio = desativar).', [
-            'extension' => ['type' => 'string', 'description' => 'Ramal (ex.: 201)'],
-            'feature'   => ['type' => 'string', 'enum' => ['dnd', 'cf', 'cfb', 'cfu']],
-            'value'     => ['type' => 'string', 'description' => 'on/off para dnd; número de destino para desvios; vazio desativa'],
-        ], ['extension', 'feature']),
         $fn('propose_extension_edit', 'Propõe alterar um ramal: nome do atendente, celular/WhatsApp para avisos e permissões de aviso por WhatsApp. NÃO executa: o usuário precisa clicar em Confirmar. Informe só o que deve mudar. whatsapp vazio remove o celular. Não altera senha.', [
             'extension'       => ['type' => 'string', 'description' => 'Ramal (ex.: 201)'],
             'name'            => ['type' => 'string', 'description' => 'Novo nome do atendente'],
@@ -6938,9 +6898,6 @@ function aiChatExecTool($name, $a) {
             }
             return ['filas' => $out];
         }
-        if ($name === 'propose_extension_feature') {
-            return aiProposeFeature($a['extension'] ?? '', strtolower((string)($a['feature'] ?? '')), $a['value'] ?? '');
-        }
         if ($name === 'propose_extension_edit') {
             return aiProposeExtensionEdit($a);
         }
@@ -7070,34 +7027,6 @@ function aiHistoryClear() {
     global $db;
     // "Nova conversa" só esconde para o usuário; o registro continua disponível para o administrador
     try { aiHistoryEnsure(); $db->prepare("UPDATE ai_chat_history SET archived = 1 WHERE username = ?")->execute([aiChatUser()]); } catch (Exception $e) {}
-}
-/** Cria uma proposta pendente (NÃO executa). Retorna ['id'=>..., 'resumo'=>...] ou ['error'=>...]. */
-function aiProposeFeature($ext, $field, $value) {
-    global $db;
-    if (!hasUserPermission('manage_settings')) return ['error' => 'Este usuário não tem permissão para alterar ramais.'];
-    $ext = preg_replace('/\D/', '', (string)$ext);
-    $names = ['dnd' => 'Não Perturbe', 'cf' => 'Desvio incondicional', 'cfb' => 'Desvio quando ocupado', 'cfu' => 'Desvio quando indisponível'];
-    if (!isset($names[$field])) return ['error' => 'Recurso inválido. Use dnd, cf, cfb ou cfu.'];
-    aiHistoryEnsure();
-    $known = $db->prepare("SELECT agent_name FROM extensions_config WHERE extension = ?");
-    $known->execute([$ext]);
-    $row = $known->fetch(PDO::FETCH_ASSOC);
-    if ($ext === '' || !$row) return ['error' => "Ramal $ext não encontrado."];
-    $v = trim((string)$value);
-    if ($field === 'dnd') {
-        $on = in_array(strtolower($v), ['1', 'on', 'sim', 'ativar', 'yes', 'true'], true);
-        $v = $on ? '1' : '';
-        $resumo = ($on ? 'Ativar' : 'Desativar') . " Não Perturbe no ramal $ext";
-    } else {
-        $v = preg_replace('/[^0-9*#+]/', '', $v);
-        $resumo = $v === '' ? "Desativar {$names[$field]} do ramal $ext" : "Ativar {$names[$field]} do ramal $ext para $v";
-    }
-    if (!empty($row['agent_name'])) $resumo .= ' (' . $row['agent_name'] . ')';
-    $id = bin2hex(random_bytes(8));
-    $db->prepare("INSERT INTO ai_pending_actions (id, username, ext, field, value, resumo, status, created_at) VALUES (?,?,?,?,?,?,'pending',?)")
-       ->execute([$id, aiChatUser(), $ext, $field, $v, $resumo, time()]);
-    $GLOBALS['__ai_proposals'][] = ['id' => $id, 'resumo' => $resumo];
-    return ['proposta_criada' => true, 'resumo' => $resumo, 'instrucao' => 'NADA foi alterado ainda. Diga ao usuário para clicar em Confirmar no cartão exibido abaixo da sua resposta.'];
 }
 /** Propõe alteração de ramal (nome, celular, avisos). NÃO executa; o usuário confirma pelo cartão. */
 function aiProposeExtensionEdit($a) {
@@ -7415,9 +7344,9 @@ function aiProposalResolve($id, $accept) {
     } elseif ($p['field'] === 'edit') {
         $r = applyExtensionEdit($p['ext'], (array)json_decode((string)$p['value'], true));
         if (!empty($r['success'])) panelRevBump('extensions');
-    } else
-    $r = setExtensionFeature($p['ext'], $p['field'], $p['field'] === 'dnd' ? (bool)$p['value'] : $p['value']);
-    if (!empty($r['success']) && in_array($p['field'], ['dnd', 'cf', 'cfb', 'cfu'], true)) panelRevBump('extensions');
+    } else {
+        $r = ['success' => false, 'error' => 'Ação não suportada.'];
+    }
     $db->prepare("UPDATE ai_pending_actions SET status = ? WHERE id = ?")->execute([!empty($r['success']) ? 'done' : 'failed', $p['id']]);
     if (function_exists('logUserAction')) logUserAction('Chat IA: ' . $p['resumo'], !empty($r['success']) ? 'confirmado' : ('falhou: ' . ($r['error'] ?? '')), 'CONFIG');
     return !empty($r['success']) ? ['success' => true, 'message' => '✅ ' . $p['resumo'] . ' — feito.'] : ['success' => false, 'error' => $r['error'] ?? 'Falha ao aplicar.'];
@@ -7448,7 +7377,7 @@ function aiChatRun($history) {
     if ($cfg['key'] === '' || !$cfg['enabled']) return ['ok' => false, 'error' => 'IA não configurada. Configure em Configurações > Inteligência Artificial.'];
     $sys = "Você é o assistente do IPbx Prisma, a central telefônica da Prisma Telecom. Hoje é " . date('d/m/Y H:i') . ". "
          . "Responda em português, curto e objetivo. Para QUALQUER pergunta sobre a central (chamadas, ramais, filas, números, gravações, rotas de entrada, horários, feriados, URA, destinos, blacklist, agenda), consulte SEMPRE uma ferramenta antes de responder; nunca responda de memória nem estime. Use SOMENTE dados retornados pelas ferramentas; nunca invente números, ramais ou ligações. Quando falar de quantidade de chamadas, deixe claro se são externas (clientes), internas (ramal a ramal) ou todas: por padrão fale SOMENTE das externas (use tipo=externas), como o Dashboard, e nunca some internas ao total de clientes; só traga internas ou todas se o usuário pedir, e diga qual tipo usou. Se nenhuma ferramenta responder, diga que não encontrou o dado. "
-         . "Para rotas de entrada use inbound_routes e conte o caminho em ordem (chega, horário, fila/grupo, toques em segundos, destino se ninguém atender), sem inventar o que estiver como Não informado. Gravações: search_calls já traz tem_gravacao e, quando existe, link_gravacao; para ouvir, escreva o link EXATAMENTE como veio (ex.: [Ouvir gravação](LINK COMPLETO COPIADO)). NUNCA escreva '(url)', 'link' nem endereço inventado; se faltar o link, chame recording_link com o uniqueid. Se tem_gravacao for verdadeiro, jamais diga que não há gravação; se for falso, diga que aquela chamada não foi gravada. Ao listar chamadas, confira o campo tem_gravacao de CADA uma antes de afirmar algo sobre gravações (no WhatsApp o áudio é enviado direto). Se faltar informação (ex.: qual ramal), pergunte. Você consulta e PROPÕE ações. Horários de atendimento, feriados, URA, anúncios, filas e membros são configurados na central: você só os LÊ (inbound_routes) e, se pedirem para alterar, explique que isso se faz na configuração da central; nunca invente como estão. As ações são: propose_daily_summary (resumo diário), propose_blacklist (bloquear/desbloquear número; veja antes com list_blacklist),  propose_whatsapp_send (WhatsApp agora ou agendado, só para contatos cadastrados; com report_days envia o relatório real), propose_report_schedule (relatório recorrente), list_scheduled e propose_cancel_schedule, list_contacts/propose_contact_save/propose_contact_delete/propose_contacts_delete_many (agenda; para apagar vários use propose_contacts_delete_many, que gera UM cartão para todos), list_rules/propose_rule_set/propose_queue_abandon (mensagens de aviso, URA, transbordo e abandono de fila), propose_extension_feature (Não Perturbe e desvios) e propose_extension_edit (nome do atendente, celular e avisos por WhatsApp do ramal; você NÃO altera senha de ramal). Ambas apenas PROPÕEM: o usuário confirma por um botão e você nunca diz que foi feito antes disso. Para tabelas use markdown. Para gravações use recording_link e entregue o link em markdown [Ouvir gravação](url). "
+         . "Para rotas de entrada use inbound_routes e conte o caminho em ordem (chega, horário, fila/grupo, toques em segundos, destino se ninguém atender), sem inventar o que estiver como Não informado. Gravações: search_calls já traz tem_gravacao e, quando existe, link_gravacao; para ouvir, escreva o link EXATAMENTE como veio (ex.: [Ouvir gravação](LINK COMPLETO COPIADO)). NUNCA escreva '(url)', 'link' nem endereço inventado; se faltar o link, chame recording_link com o uniqueid. Se tem_gravacao for verdadeiro, jamais diga que não há gravação; se for falso, diga que aquela chamada não foi gravada. Ao listar chamadas, confira o campo tem_gravacao de CADA uma antes de afirmar algo sobre gravações (no WhatsApp o áudio é enviado direto). Se faltar informação (ex.: qual ramal), pergunte. Você consulta e PROPÕE ações. Horários de atendimento, feriados, URA, anúncios, filas e membros são configurados na central: você só os LÊ (inbound_routes) e, se pedirem para alterar, explique que isso se faz na configuração da central; nunca invente como estão. As ações são: propose_daily_summary (resumo diário), propose_blacklist (bloquear/desbloquear número; veja antes com list_blacklist),  propose_whatsapp_send (WhatsApp agora ou agendado, só para contatos cadastrados; com report_days envia o relatório real), propose_report_schedule (relatório recorrente), list_scheduled e propose_cancel_schedule, list_contacts/propose_contact_save/propose_contact_delete/propose_contacts_delete_many (agenda; para apagar vários use propose_contacts_delete_many, que gera UM cartão para todos), list_rules/propose_rule_set/propose_queue_abandon (mensagens de aviso, URA, transbordo e abandono de fila), propose_extension_edit (nome do atendente, celular e avisos por WhatsApp do ramal; você NÃO altera senha de ramal). Ambas apenas PROPÕEM: o usuário confirma por um botão e você nunca diz que foi feito antes disso. Para tabelas use markdown. Para gravações use recording_link e entregue o link em markdown [Ouvir gravação](url). "
          . "FILTROS: por padrão os números ocultam chamadas repetidas (ligação que tocou em vários ramais de um grupo conta uma vez só, igual aos relatórios do painel); o resultado das ferramentas traz filtro_aplicado. Sempre diga em uma frase qual período e qual filtro usou e, se fizer sentido, ofereça mostrar todos os registros (ocultar_repetidas=false). Se o período for ambíguo (ex.: 'como foi o mês?'), pergunte ou declare o período assumido. "
          . "Nunca cite nomes de softwares de terceiros da central telefônica nem do serviço de WhatsApp: o produto se chama IPbx Prisma e o serviço de WhatsApp se chama Prismabot. Se precisar falar da tecnologia, diga apenas \"o sistema\" ou \"a central\". "
          . "NUNCA invente links ou endereços: use somente links devolvidos pelas ferramentas (ex.: recording_link). Se a ferramenta devolver erro, explique o erro ao usuário. "
@@ -7515,9 +7444,6 @@ function aiChatRun($history) {
     return ['ok' => false, 'error' => 'A consulta ficou longa demais; tente reformular a pergunta.', 'tools' => $used];
 }
 
-// =========================================================================
-// AUTOATENDIMENTO DO RAMAL: Não Perturbe e Desvios (AstDB - o mesmo que a GUI nativa do Issabel/FreePBX lê)
-// =========================================================================
 /** HTML de "Sem gravação" com o motivo na dica ao passar o mouse (data-tip; a dica flutuante fica no index.php). */
 function recNoneBadge($src, $dst, $cls = 'text-slate-500 italic text-[11px]', $text = 'Sem gravação') {
     static $nums = null;
@@ -7566,37 +7492,6 @@ function explainNoRecording($src, $dst, array $extNums) {
     if ($v === 'dontcare') $txt .= ' "Sem preferência" só grava se a rota de entrada, a fila ou a configuração geral mandarem.';
     if ($v === 'enabled') $txt .= ' Mesmo assim esta chamada não gerou gravação (pode não ter sido atendida ou houve falha ao gravar).';
     return $txt;
-}
-
-/** Retorna ext => ['dnd'=>bool,'cf'=>'','cfb'=>'','cfu'=>''] lendo 'database show' do Asterisk. */
-function getExtensionFeatureStates() {
-    $out = [];
-    foreach (['DND' => 'dnd', 'CF' => 'cf', 'CFB' => 'cfb', 'CFU' => 'cfu'] as $fam => $field) {
-        $raw = asteriskCliOutput('database show ' . $fam);
-        foreach (preg_split('/\r?\n/', $raw) as $ln) {
-            if (preg_match('#^/' . $fam . '/(\d+)\s*:\s*(.*)$#', trim($ln), $m)) {
-                $v = trim($m[2]);
-                if (!isset($out[$m[1]])) $out[$m[1]] = ['dnd' => false, 'cf' => '', 'cfb' => '', 'cfu' => ''];
-                $out[$m[1]][$field] = ($field === 'dnd') ? (strtoupper($v) === 'YES') : $v;
-            }
-        }
-    }
-    return $out;
-}
-
-/** Aplica DND/CF/CFB/CFU de um ramal no AstDB via AMI (valor vazio remove a chave). */
-function setExtensionFeature($ext, $field, $value) {
-    $ext = preg_replace('/\D/', '', (string)$ext);
-    $map = ['dnd' => 'DND', 'cf' => 'CF', 'cfb' => 'CFB', 'cfu' => 'CFU'];
-    if ($ext === '' || !isset($map[$field])) return ['success' => false, 'error' => 'Parâmetro inválido.'];
-    if ($field === 'dnd') $value = $value ? 'YES' : '';
-    else $value = preg_replace('/[^0-9*#+]/', '', (string)$value);
-    if ($value === '') $r = executeAsteriskAMICommand('DBDel', ['Family' => $map[$field], 'Key' => $ext]);
-    else               $r = executeAsteriskAMICommand('DBPut', ['Family' => $map[$field], 'Key' => $ext, 'Val' => $value]);
-    $resp = (string)($r['response'] ?? '');
-    // DBDel de chave inexistente também é aceitável (já estava limpo)
-    if (!empty($r['success']) && (stripos($resp, 'Response: Success') !== false || ($value === '' && stripos($resp, 'Response:') !== false))) return ['success' => true];
-    return ['success' => false, 'error' => $r['error'] ?? (preg_match('/Message:\s*(.+)/i', $resp, $m) ? trim($m[1]) : 'Falha no AMI')];
 }
 
 // =========================================================================

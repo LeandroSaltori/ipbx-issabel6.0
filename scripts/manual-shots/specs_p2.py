@@ -9,9 +9,7 @@ add('ramais', 'Painel do Operador',
       [m(1, t='Estacionamento', closest='[class*="rounded"]', pos='tl'), m(2, t='Minimizar', pos='tr')], minw=560))
 add('ramais', 'Ramais & Atendentes',
   fig('r1-lista', 'index.php?module=ramais&action=editar_nome', 'Lista de ramais com nomes e permissões.', ['Botões que ligam ou desligam um recurso para todos os ramais de uma vez.', 'Busca por número ou nome.', 'Colunas de permissão: marque ou desmarque por ramal (ou use "Todos" no cabeçalho).', 'Editar abre os dados do ramal.', 'Salvar Permissões Alteradas grava o que você mudou.'],
-      [m(1, t='Ativar Perdidas', up=1, pos='tl'), m(2, sel='input[placeholder*=Buscar]', pos='tl'), m(3, t='PERDIDAS EXT', up=1, pos='t'), m(4, t='^\\s*Editar', pos='r'), m(5, t='Salvar Permiss', pos='t')], minw=700, vp=(1440, 1000)),
-  fig('r1-desvios', 'index.php?module=ramais&action=editar_nome', 'Aba Não Perturbe & Desvios (autoatendimento do ramal).', ['Aba Não Perturbe & Desvios.', 'Não Perturbe: o ramal para de tocar.', 'Desvio incondicional: toda chamada vai para o número informado.'],
-      [m(1, t='Não Perturbe e Desvios|Não Perturbe & Desvios', maxlen=60, pos='tl'), m(2, t='^NÃO PERTURBE', pos='t'), m(3, t='DESVIO INCONDICIONAL', pos='t')], steps=[('clicktext', 'Desvios'), W()], minw=700))
+      [m(1, t='Ativar Perdidas', up=1, pos='tl'), m(2, sel='input[placeholder*=Buscar]', pos='tl'), m(3, t='PERDIDAS EXT', up=1, pos='t'), m(4, t='^\\s*Editar', pos='r'), m(5, t='Salvar Permiss', pos='t')], minw=700, vp=(1440, 1000)))
 add('ramais', 'Blacklist (Bloqueios)',
   fig('r2-blk', 'index.php?module=telefonia&action=blacklist', 'Cadastro e lista de números bloqueados.', ['Número a bloquear (com DDD).', 'Motivo (opcional), para lembrar depois por que foi bloqueado.', 'Bloquear Número: grava e passa a recusar as ligações desse número.', 'Lista dos números já bloqueados; remova para liberar.'],
       [m(1, sel='input[placeholder*="Ex: 1199"]', pos='tl'), m(2, sel='input[placeholder*=Telemarketing]', pos='tl'), m(3, t='Bloquear Número no PABX', pos='r'), m(4, t='Números Bloqueados', closest='[class*="rounded"]', pos='tl')],
