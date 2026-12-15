@@ -117,9 +117,13 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
             saveSetting('softphone_server', $sv);
             if (function_exists('logUserAction')) logUserAction('Softphone: endereço da central alterado', $sv, 'CONFIG');
         }
+        if (array_key_exists('port', $body)) {
+            saveSetting('softphone_port', preg_replace('/\D/', '', (string)$body['port']));
+            if (function_exists('logUserAction')) logUserAction('Softphone: porta SIP alterada', preg_replace('/\D/', '', (string)$body['port']), 'CONFIG');
+        }
         $srv = softphoneServer((string)($_SERVER['HTTP_HOST'] ?? ''));
         $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)($body['ext'] ?? ''));
-        $res = ['success' => true, 'server' => $srv, 'saved' => softphoneServer('') !== ''];
+        $res = ['success' => true, 'server' => $srv, 'port' => softphoneSipPort(), 'saved' => softphoneServer('') !== ''];
         if ($ext !== '') {
             $tk = softphoneToken($ext, !empty($body['regen']));
             if (!empty($body['regen']) && function_exists('logUserAction')) logUserAction('Softphone: novo link de instalação', "Ramal $ext", 'CONFIG');
@@ -134,7 +138,7 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
         if (!hasUserPermission('manage_settings')) { echo json_encode(['success' => false, 'error' => 'Sem permissão.']); exit; }
         require_once __DIR__ . '/includes/softphone.php';
         $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)($_GET['ext'] ?? ''));
-        $host = explode(':', softphoneServer(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]))[0];
+        $host = softphoneServer((string)($_SERVER['HTTP_HOST'] ?? ''));
         $nm = '';
         try { $q = $db->prepare("SELECT agent_name FROM extensions_config WHERE extension = :e"); $q->execute([':e' => $ext]); $nm = (string)$q->fetchColumn(); } catch (Exception $e) {}
         $cred = softphoneExtSecret($ext);
@@ -147,7 +151,7 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
             header('Content-Type: application/octet-stream');
             header('Content-Disposition: attachment; filename="MicroSIP.ini"');
             header('Cache-Control: no-store');
-            echo softphoneIniBytes(softphoneBuildIni($host, $ext, $nm, $cred['secret']));
+            echo softphoneIniBytes(softphoneBuildIni($host, $ext, $nm, $cred['secret'], softphoneSipPort()));
             exit;
         }
         header('Cache-Control: no-store');

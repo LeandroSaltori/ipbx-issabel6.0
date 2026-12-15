@@ -68,15 +68,15 @@ function softphoneVerInfo($v, $live) {
 }
 
 /** Texto do MicroSIP.ini (modelo padrão Prisma) para um ramal. Valores sem quebra de linha. */
-function softphoneBuildIni($host, $ext, $name, $secret) {
+function softphoneBuildIni($host, $ext, $name, $secret, $port = '') {
     $cl = function ($s) { return trim(str_replace(["\r", "\n"], ' ', (string)$s)); };
     $host = $cl($host); $ext = $cl($ext); $secret = $cl($secret);
     $label = $cl($name) !== '' ? $cl($name) : $ext;
     $L = [];
     $L[] = '[Account1]';
     foreach ([
-        'label' => $label, 'server' => $host, 'proxy' => '', 'domain' => $host, 'username' => $ext, 'password' => $secret,
-        'authID' => '', 'displayName' => $label, 'dialingPrefix' => '', 'dialPlan' => '', 'hideCID' => '', 'voicemailNumber' => '',
+        'label' => $label, 'server' => $host . (preg_replace('/\D/', '', (string)$port) !== '' ? ':' . preg_replace('/\D/', '', (string)$port) : ''), 'proxy' => '', 'domain' => $host, 'username' => $ext, 'password' => $secret,
+        'authID' => $ext, 'displayName' => $label, 'dialingPrefix' => '', 'dialPlan' => '', 'hideCID' => '', 'voicemailNumber' => '',
         'transport' => 'udp', 'publicAddr' => '', 'SRTP' => '', 'registerRefresh' => '300', 'keepAlive' => '15',
         'publish' => '0', 'ICE' => '0', 'allowRewrite' => '0', 'disableSessionTimer' => '0',
     ] as $k => $v) $L[] = "$k=$v";
@@ -104,8 +104,27 @@ function softphoneIniBytes($text) { return "\xFF\xFE" . mb_convert_encoding($tex
 
 /** Endereço da central que o softphone usa (configurável na tela; padrão: o endereço pelo qual o painel foi aberto). */
 function softphoneServer($fallback = '') {
-    $v = preg_replace('/[^a-z0-9.:\-]/', '', strtolower(trim((string)getSetting('softphone_server'))));
-    return $v !== '' ? $v : preg_replace('/[^a-z0-9.:\-]/', '', strtolower((string)$fallback));
+    $clean = function ($x) { return explode(':', preg_replace('/[^a-z0-9.:\-]/', '', strtolower(trim((string)$x))))[0]; };
+    $v = $clean(getSetting('softphone_server'));
+    return $v !== '' ? $v : $clean($fallback);
+}
+
+/** Porta SIP (UDP) da central: valor salvo na tela, ou lida da configuração do Asterisk (pjsip/sip). '' = padrão 5060. */
+function softphoneSipPort() {
+    $sv = preg_replace('/\D/', '', (string)getSetting('softphone_port'));
+    if ($sv !== '') return $sv;
+    foreach (['pjsip.transports_additional.conf', 'pjsip.transports.conf', 'pjsip.transports_custom.conf'] as $f) {
+        $txt = @file_get_contents('/etc/asterisk/' . $f);
+        if (!$txt) continue;
+        foreach (preg_split('/^\s*\[/m', $txt) as $blk) {
+            if (preg_match('/^\s*protocol\s*=\s*udp/mi', $blk) && preg_match('/^\s*bind\s*=\s*[^\s:]*:(\d{2,5})/mi', $blk, $m)) return $m[1];
+        }
+    }
+    try {
+        $ast = getAsteriskDBConnection();
+        if ($ast) { $st = $ast->query("SELECT data FROM sip_general WHERE keyword='bindport' LIMIT 1"); $v = $st ? preg_replace('/\D/', '', (string)$st->fetchColumn()) : ''; if ($v !== '') return $v; }
+    } catch (Exception $e) {}
+    return '';
 }
 
 /** Link individual do ramal (sem prazo; "gerar novo" cancela o anterior). Retorna o token. */

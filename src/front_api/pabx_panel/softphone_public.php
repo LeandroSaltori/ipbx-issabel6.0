@@ -47,7 +47,7 @@ if (isset($_GET['cfg'])) {
     if (function_exists('pabx_log')) pabx_log('security', 'INFO', "Instalador do softphone: configuração do ramal $linkExt entregue", ['ramal' => $linkExt, 'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
     header('Content-Type: application/octet-stream');
     header('Cache-Control: no-store');
-    echo softphoneIniBytes(softphoneBuildIni($srvHost, $linkExt, $cred['name'], $cred['secret']));
+    echo softphoneIniBytes(softphoneBuildIni($srvHost, $linkExt, $cred['name'], $cred['secret'], softphoneSipPort()));
     exit;
 }
 

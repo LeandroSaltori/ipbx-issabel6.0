@@ -11,28 +11,25 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
         <h2 class="text-lg font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-headset text-brand-400"></i> Instalar softphone (MicroSIP)</h2>
         <p class="text-xs text-slate-400 mt-1">Escolha o ramal e o painel mostra tudo pronto para configurar o MicroSIP no computador do cliente: servidor, usuário, senha (lida direto da central), diretório de usuários e o link da versão mais nova.</p>
     </div>
-    <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <h3 class="text-sm font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-link text-brand-400"></i> Link de instalação para o cliente</h3>
-        <p class="text-xs text-slate-400">Escolha o ramal abaixo e copie o link dele. O cliente abre o link, baixa o arquivo, dá dois cliques e o MicroSIP se instala e se configura sozinho, sem digitar nada. O link do ramal não expira e pode ser usado quantas vezes precisar (reinstalar, trocar de computador). Se ele cair em mãos erradas, clique em <b>Gerar novo link</b>: o anterior para de funcionar.</p>
-        <div>
-            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Endereço da central usado pelo softphone</label>
-            <div class="flex items-center gap-2"><input id="sp-server" class="w-72 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs" placeholder="ex.: cliente.ipbxprisma.cloud ou 192.168.0.251">
-                <button type="button" id="sp-server-save" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold">Salvar endereço</button></div>
-            <p class="text-[11px] text-slate-500 mt-1">É o servidor que vai no MicroSIP e no link. Use o domínio da central (nuvem) ou o IP interno (central na rede do cliente).</p>
-        </div>
-        <div id="sp-linkbox" class="hidden space-y-2">
-            <div class="flex items-center gap-2"><input id="sp-link" readonly class="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs">
-                <button type="button" id="sp-link-copy" class="px-2.5 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-bold">Copiar link</button></div>
-            <div class="flex flex-wrap gap-2">
-                <a id="sp-wa" href="#" target="_blank" rel="noopener" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"><i class="fa-brands fa-whatsapp"></i> Enviar pelo WhatsApp</a>
-                <button type="button" id="sp-regen" class="px-3 py-1.5 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold">Gerar novo link</button>
-            </div>
-        </div>
-    </div>
     <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <h3 class="text-sm font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-link text-brand-400"></i> Link de instalação para o cliente</h3>
+        <p class="text-xs text-slate-400">O cliente abre o link, baixa o arquivo, dá dois cliques e o MicroSIP se instala e se configura sozinho, sem digitar nada. O link do ramal não expira e pode ser usado de novo (reinstalar, trocar de computador). Se ele cair em mãos erradas, use <b>Gerar novo link</b>: o anterior para de funcionar.</p>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-300 space-y-1">
+            <div><b class="text-white">Passo 1.</b> Confira o endereço da central usado pelo softphone (abaixo) e clique em Salvar endereço. Só precisa na primeira vez.</div>
+            <div><b class="text-white">Passo 2.</b> Escolha o ramal do cliente.</div>
+            <div><b class="text-white">Passo 3.</b> Clique em Gerar link do instalador.</div>
+            <div><b class="text-white">Passo 4.</b> Clique em Baixar instalador (para instalar agora, por exemplo conectado na máquina do cliente) ou em Copiar link / Enviar pelo WhatsApp (para o cliente instalar sozinho).</div>
+        </div>
+        <div>
+            <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">1. Endereço da central usado pelo softphone</label>
+            <div class="flex items-center gap-2"><input id="sp-server" class="w-72 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs" placeholder="ex.: cliente.ipbxprisma.cloud ou 192.168.0.251">
+                <input id="sp-port" class="w-24 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs" placeholder="Porta SIP">
+                <button type="button" id="sp-server-save" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold">Salvar endereço e porta</button></div>
+            <p class="text-[11px] text-slate-500 mt-1">A porta SIP é lida da central (5060, 5066, 5096...); corrija se o seu ramal registra em outra. É o servidor que vai no MicroSIP e no link. Use o domínio da central (nuvem) ou o IP interno (central na rede do cliente).</p>
+        </div>
         <div class="flex flex-wrap items-end gap-3">
             <div>
-                <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Ramal</label>
+                <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">2. Ramal</label>
                 <select id="sp-ext" class="px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-white text-sm">
                     <option value="">Selecione...</option>
                     <?php foreach ($ext_rows as $r): ?>
@@ -40,6 +37,22 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
                     <?php endforeach; ?>
                 </select>
             </div>
+            <button type="button" id="sp-gen" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-bold">3. Gerar link do instalador</button>
+        </div>
+        <div id="sp-linkbox" class="hidden space-y-2">
+            <div class="flex items-center gap-2"><input id="sp-link" readonly class="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs">
+                <button type="button" id="sp-link-copy" class="px-2.5 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-bold">Copiar link</button></div>
+            <div class="flex flex-wrap gap-2">
+                <a id="sp-dl-inst" href="#" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-download"></i> 4. Baixar instalador</a>
+                <a id="sp-wa" href="#" target="_blank" rel="noopener" class="px-3 py-2 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"><i class="fa-brands fa-whatsapp"></i> Enviar pelo WhatsApp</a>
+                <button type="button" id="sp-regen" class="px-3 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold">Gerar novo link</button>
+            </div>
+            <p class="text-[11px] text-slate-500">Depois de baixar, abra o arquivo <b>Instalar-MicroSIP</b>. Se o Windows mostrar o aviso azul, clique em Mais informações e depois em Executar assim mesmo.</p>
+        </div>
+    </div>
+    <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div class="flex flex-wrap items-end gap-3">
+            <p class="text-xs text-slate-400">Alternativa manual: com o ramal escolhido acima, veja os dados para digitar no MicroSIP.</p>
             <button type="button" id="sp-go" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-bold">Mostrar dados do ramal</button>
         </div>
         <div id="sp-msg" class="hidden p-3 rounded-xl text-xs font-bold"></div>
@@ -83,16 +96,17 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
     }
     function spShowLink(d) {
         if (!d.link) { $('sp-linkbox').classList.add('hidden'); return; }
-        $('sp-link').value = d.link; $('sp-linkbox').classList.remove('hidden');
+        $('sp-link').value = d.link; $('sp-linkbox').classList.remove('hidden'); $('sp-dl-inst').href = d.link + '&dl=1';
         $('sp-wa').href = 'https://wa.me/?text=' + encodeURIComponent('Olá! Para instalar o telefone no seu computador, abra este link, baixe o arquivo e dê dois cliques nele: ' + d.link);
     }
-    spLink({}).then(d => { if (d.server) $('sp-server').value = d.server; });
-    $('sp-server-save').onclick = async function () { const d = await spLink({ server: $('sp-server').value, ext: $('sp-ext').value }); if (d.server) $('sp-server').value = d.server; spShowLink(d); this.textContent = 'Salvo'; setTimeout(() => this.textContent = 'Salvar endereço', 1500); };
-    $('sp-ext').addEventListener('change', async function () { if (!this.value) { $('sp-linkbox').classList.add('hidden'); return; } spShowLink(await spLink({ ext: this.value })); });
+    spLink({}).then(d => { if (d.server) $('sp-server').value = d.server; if (d.port) $('sp-port').value = d.port; });
+    $('sp-server-save').onclick = async function () { const d = await spLink({ server: $('sp-server').value, port: $('sp-port').value, ext: $('sp-ext').value }); if (d.server) $('sp-server').value = d.server; if (d.port) $('sp-port').value = d.port; spShowLink(d); this.textContent = 'Salvo'; setTimeout(() => this.textContent = 'Salvar endereço e porta', 1500); };
+    $('sp-ext').addEventListener('change', function () { $('sp-linkbox').classList.add('hidden'); });
+    $('sp-gen').onclick = async function () { if (!$('sp-ext').value) { alert('Escolha o ramal primeiro.'); return; } spShowLink(await spLink({ ext: $('sp-ext').value })); };
     $('sp-regen').onclick = async function () { if (!confirm('Gerar um novo link? O link anterior deste ramal deixa de funcionar.')) return; spShowLink(await spLink({ ext: $('sp-ext').value, regen: true })); };
     $('sp-link-copy').onclick = async function () { try { await navigator.clipboard.writeText($('sp-link').value); } catch (e) { $('sp-link').select(); document.execCommand('copy'); } this.textContent = 'Copiado'; setTimeout(() => this.textContent = 'Copiar link', 1500); };
     $('sp-go').onclick = async function () {
-        const ext = $('sp-ext').value; if (!ext) { msg('Escolha um ramal.', false); return; }
+        const ext = $('sp-ext').value; if (!ext) { msg('Escolha o ramal no passo 2.', false); return; }
         this.disabled = true; $('sp-out').classList.add('hidden'); $('sp-msg').classList.add('hidden');
         try {
             const d = await (await fetch('index.php?api_action=softphone_info&ext=' + encodeURIComponent(ext), { credentials: 'same-origin' })).json();
