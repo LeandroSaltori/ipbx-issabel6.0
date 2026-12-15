@@ -87,15 +87,39 @@ function ipbxAudioSend($path, $mime, $name, $download = false) {
     exit;
 }
 
-/** Converte (se possível) e entrega um ou mais arquivos de áudio. Sem conversor, entrega o original. */
+/** O navegador toca esse arquivo como está? (mp3, ogg e WAV PCM comum; WAV GSM/ADPCM e formatos crus do Asterisk não) */
+function ipbxAudioBrowserPlayable($path) {
+    $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+    if ($ext === 'mp3' || $ext === 'ogg') return true;
+    if ($ext !== 'wav') return false;
+    $fh = @fopen($path, 'rb'); if (!$fh) return false;
+    $h = fread($fh, 64); fclose($fh);
+    if (strlen($h) < 36 || substr($h, 0, 4) !== 'RIFF' || substr($h, 8, 4) !== 'WAVE' || substr($h, 12, 4) !== 'fmt ') return false;
+    $u = unpack('vfmt/vch/Vrate/Vbyterate/valign/vbits', substr($h, 20, 16));
+    return ($u['fmt'] == 1 && ($u['bits'] == 16 || $u['bits'] == 8) && $u['ch'] <= 2);
+}
+
+function ipbxAudioMime($p) {
+    $ext = strtolower(pathinfo($p, PATHINFO_EXTENSION));
+    return ($ext === 'mp3') ? 'audio/mpeg' : (($ext === 'ogg') ? 'audio/ogg' : (($ext === 'gsm') ? 'audio/x-gsm' : 'audio/wav'));
+}
+
+/**
+ * Entrega um ou mais arquivos de áudio, no mesmo espírito do painel clássico:
+ *  - download: o arquivo ORIGINAL, com o próprio nome, tamanho e Range;
+ *  - player: o original quando o navegador já toca (WAV PCM, mp3, ogg); senão converte uma vez (cache) para WAV e entrega o arquivo;
+ *  - se a conversão falhar ou não houver conversor, entrega o original (nunca uma resposta vazia).
+ */
 function ipbxAudioServe(array $paths, $niceName = '', $download = false) {
+    $p = $paths[0];
+    if (count($paths) === 1) {
+        if ($download) ipbxAudioSend($p, ipbxAudioMime($p), basename($p), true);
+        if (ipbxAudioBrowserPlayable($p)) ipbxAudioSend($p, ipbxAudioMime($p), basename($p), false);
+    }
     $wav = ipbxAudioToWavCache($paths);
     if ($wav !== '') {
-        $n = $niceName !== '' ? pathinfo($niceName, PATHINFO_FILENAME) : pathinfo($paths[0], PATHINFO_FILENAME);
+        $n = $niceName !== '' ? pathinfo($niceName, PATHINFO_FILENAME) : pathinfo($p, PATHINFO_FILENAME);
         ipbxAudioSend($wav, 'audio/wav', $n . '.wav', $download);
     }
-    $p = $paths[0];
-    $ext = strtolower(pathinfo($p, PATHINFO_EXTENSION));
-    $mime = ($ext === 'mp3') ? 'audio/mpeg' : (($ext === 'ogg') ? 'audio/ogg' : (($ext === 'gsm') ? 'audio/x-gsm' : 'audio/wav'));
-    ipbxAudioSend($p, $mime, $niceName !== '' ? $niceName : basename($p), $download);
+    ipbxAudioSend($p, ipbxAudioMime($p), $niceName !== '' ? $niceName : basename($p), $download);
 }
