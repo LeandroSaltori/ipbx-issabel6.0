@@ -59,7 +59,7 @@ try {
 // =========================================================================
 // AUTENTICAÇÃO (portão único do painel)
 // =========================================================================
-$__api_action_names = ['ia_audit_export', 'operator_ia_pdf', 'ia_audit_list_pdf', 'report_pdf', 'get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec', 'ext_features_get', 'ext_features_set', 'softphone_info', 'softphone_ini', 'softphone_open'];
+$__api_action_names = ['ia_audit_export', 'operator_ia_pdf', 'ia_audit_list_pdf', 'report_pdf', 'get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec', 'ext_features_get', 'ext_features_set', 'softphone_info', 'softphone_ini', 'softphone_link'];
 if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['action'], $__api_action_names, true))) {
     authGate('json');
 } else {
@@ -71,7 +71,7 @@ $__perf_marks['login/permissões'] = microtime(true) - $__perf_t0;
 // =========================================================================
 // HANDLER DE ENDPOINTS DE API (JSON)
 // =========================================================================
-if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['action'], ['get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec', 'ext_features_get', 'ext_features_set', 'softphone_info', 'softphone_ini', 'softphone_open', 'whatsapp_webhook']))) {
+if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['action'], ['get_logs', 'get_fop_extensions', 'get_trunks_status', 'get_queues_realtime', 'get_parking_lots', 'fop_action', 'originate_call', 'save_contact', 'test_llm_connection', 'analyze_pabx_insights', 'operator_survey_stats', 'panel_rev', 'status_repair', 'status_report', 'generate_ai_insights', 'get_ai_insights_history', 'delete_ai_insight', 'transcribe_audio', 'get_kpi_calls_detail', 'get_active_calls', 'get_time_groups', 'get_time_group_rules', 'save_time_group_rule', 'delete_time_group_rule', 'get_announcements_list', 'update_announcement_audio', 'sync_assets', 'ai_chat', 'ai_chat_info', 'ai_chat_history', 'ai_chat_clear', 'ai_chat_confirm', 'console_exec', 'ext_features_get', 'ext_features_set', 'softphone_info', 'softphone_ini', 'softphone_link', 'whatsapp_webhook']))) {
     $action = $_GET['api_action'] ?? $_GET['action'];
     if (function_exists('auditRequest')) auditRequest('', '', true, (string)$action);
     // Consultas de atualização automática (só leitura) soltam a sessão já: o PHP trava o arquivo de sessão durante a requisição inteira,
@@ -107,19 +107,25 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
         exit;
     }
 
-    // Instalar softphone: liberar/fechar a instalação pelo cliente (página pública /front_api/softphone.php)
-    if ($action === 'softphone_open') {
+    // Instalar softphone: endereço da central usado pelo softphone e link individual do ramal (sem prazo; "novo" cancela o anterior)
+    if ($action === 'softphone_link') {
         if (!hasUserPermission('manage_settings')) { echo json_encode(['success' => false, 'error' => 'Sem permissão.']); exit; }
         require_once __DIR__ . '/includes/softphone.php';
         $body = json_decode(file_get_contents('php://input'), true) ?: [];
-        if (array_key_exists('always', $body)) { saveSetting('softphone_always_open', !empty($body['always']) ? '1' : '0'); }
-        if (array_key_exists('minutes', $body)) {
-            $mn = max(0, min(1440, (int)$body['minutes']));
-            saveSetting('softphone_open_until', $mn > 0 ? (string)(time() + $mn * 60) : '0');
+        if (array_key_exists('server', $body)) {
+            $sv = preg_replace('/[^a-z0-9.:\-]/', '', strtolower(trim((string)$body['server'])));
+            saveSetting('softphone_server', $sv);
+            if (function_exists('logUserAction')) logUserAction('Softphone: endereço da central alterado', $sv, 'CONFIG');
         }
-        if (function_exists('logUserAction')) logUserAction('Softphone: liberação da instalação', json_encode(array_intersect_key($body, ['minutes' => 1, 'always' => 1])), 'CONFIG');
-        $until = (int)getSetting('softphone_open_until');
-        echo json_encode(['success' => true, 'open' => softphoneInstallOpen(), 'always' => getSetting('softphone_always_open') === '1', 'until' => $until > time() ? date('H:i', $until) : '']);
+        $srv = softphoneServer((string)($_SERVER['HTTP_HOST'] ?? ''));
+        $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)($body['ext'] ?? ''));
+        $res = ['success' => true, 'server' => $srv, 'saved' => softphoneServer('') !== ''];
+        if ($ext !== '') {
+            $tk = softphoneToken($ext, !empty($body['regen']));
+            if (!empty($body['regen']) && function_exists('logUserAction')) logUserAction('Softphone: novo link de instalação', "Ramal $ext", 'CONFIG');
+            $res['link'] = 'https://' . $srv . '/front_api/softphone.php?t=' . $tk;
+        }
+        echo json_encode($res);
         exit;
     }
 
@@ -128,7 +134,7 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
         if (!hasUserPermission('manage_settings')) { echo json_encode(['success' => false, 'error' => 'Sem permissão.']); exit; }
         require_once __DIR__ . '/includes/softphone.php';
         $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)($_GET['ext'] ?? ''));
-        $host = preg_replace('/[^a-z0-9.\-]/', '', strtolower(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]));
+        $host = explode(':', softphoneServer(explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]))[0];
         $nm = '';
         try { $q = $db->prepare("SELECT agent_name FROM extensions_config WHERE extension = :e"); $q->execute([':e' => $ext]); $nm = (string)$q->fetchColumn(); } catch (Exception $e) {}
         $cred = softphoneExtSecret($ext);

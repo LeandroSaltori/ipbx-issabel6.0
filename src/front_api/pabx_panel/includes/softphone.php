@@ -27,6 +27,15 @@ function softphoneExtSecret($ext) {
     return $out;
 }
 
+/** Nome e senha do ramal (para o ini). null se não achar. */
+function softphoneExtRow($ext) {
+    global $db;
+    $c = softphoneExtSecret($ext);
+    $nm = '';
+    try { $q = $db->prepare("SELECT agent_name FROM extensions_config WHERE extension = :e"); $q->execute([':e' => $ext]); $nm = (string)$q->fetchColumn(); } catch (Exception $e) {}
+    return ['secret' => $c['secret'], 'name' => $nm];
+}
+
 /** Última versão do MicroSIP (consulta microsip.org no máximo 1x por dia; se falhar, usa a última conhecida). */
 function softphoneLatestMicrosip() {
     $fallback = '3.23.11';
@@ -93,18 +102,48 @@ function softphoneBuildIni($host, $ext, $name, $secret) {
 /** MicroSIP.ini é UTF-16 LE com BOM. */
 function softphoneIniBytes($text) { return "\xFF\xFE" . mb_convert_encoding($text, 'UTF-16LE', 'UTF-8'); }
 
-/** Instalação liberada para o cliente? (janela temporária ativada no painel, ou sempre aberta se o administrador escolheu) */
-function softphoneInstallOpen() {
-    if (getSetting('softphone_always_open') === '1') return true;
-    return (int)getSetting('softphone_open_until') > time();
+/** Endereço da central que o softphone usa (configurável na tela; padrão: o endereço pelo qual o painel foi aberto). */
+function softphoneServer($fallback = '') {
+    $v = preg_replace('/[^a-z0-9.:\-]/', '', strtolower(trim((string)getSetting('softphone_server'))));
+    return $v !== '' ? $v : preg_replace('/[^a-z0-9.:\-]/', '', strtolower((string)$fallback));
+}
+
+/** Link individual do ramal (sem prazo; "gerar novo" cancela o anterior). Retorna o token. */
+function softphoneToken($ext, $regen = false) {
+    global $db;
+    $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)$ext);
+    if ($ext === '') return '';
+    $db->exec("CREATE TABLE IF NOT EXISTS softphone_links (ext TEXT PRIMARY KEY, token TEXT NOT NULL, created_at TEXT)");
+    $st = $db->prepare("SELECT token FROM softphone_links WHERE ext = :e"); $st->execute([':e' => $ext]);
+    $t = (string)$st->fetchColumn();
+    if ($t === '' || $regen) {
+        $t = bin2hex(random_bytes(16));
+        $db->prepare("INSERT OR REPLACE INTO softphone_links (ext, token, created_at) VALUES (:e, :t, datetime('now','localtime'))")->execute([':e' => $ext, ':t' => $t]);
+    }
+    return $t;
+}
+
+/** Ramal dono do token ('' se o link não existe ou foi trocado). */
+function softphoneExtByToken($token) {
+    global $db;
+    $token = preg_replace('/[^0-9a-f]/', '', strtolower((string)$token));
+    if (strlen($token) !== 32) return '';
+    try {
+        $st = $db->prepare("SELECT ext FROM softphone_links WHERE token = :t"); $st->execute([':t' => $token]);
+        return (string)$st->fetchColumn();
+    } catch (Exception $e) { return ''; }
 }
 
 /** Arquivo .cmd do cliente: pergunta só o ramal e faz o resto. Não contém senha. $host = endereço da central. */
-function softphoneInstallerCmd($host) {
+function softphoneInstallerCmd($host, $ext, $token) {
     $host = preg_replace('/[^a-z0-9.:\-]/', '', strtolower((string)$host));
+    $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)$ext);
+    $token = preg_replace('/[^0-9a-f]/', '', strtolower((string)$token));
     $ps = <<<'PS'
 $ErrorActionPreference = 'Stop'
 $Server = '__HOST__'
+$Ext = '__EXT__'
+$Token = '__TOKEN__'
 Add-Type -AssemblyName Microsoft.VisualBasic
 Add-Type -AssemblyName System.Windows.Forms
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -117,14 +156,11 @@ try {
     Write-Host ''
     Write-Host '  INSTALADOR DO SOFTPHONE (MicroSIP)' -ForegroundColor Cyan
     Write-Host ''
-    $ext = [Microsoft.VisualBasic.Interaction]::InputBox("Digite o número do seu ramal e clique em OK.", "Instalador MicroSIP", "")
-    $ext = $ext.Trim()
-    if ($ext -eq '') { exit }
-    if ($ext -notmatch '^\d{2,8}$') { Msg 'O ramal deve ter somente números. Abra o instalador de novo e digite o número do seu ramal.' 'Warning'; exit }
+    $ext = $Ext
     $wc = New-Object Net.WebClient
     $wc.Headers['User-Agent'] = 'IPbxPrismaInstaller'
-    Say "Buscando a configuração do ramal $ext..."
-    $ini = $wc.DownloadData("https://$Server/front_api/softphone.php?cfg=1&ext=$ext")
+    Say "Preparando o ramal $ext..."
+    $ini = $wc.DownloadData("https://$Server/front_api/softphone.php?cfg=1&t=$Token")
     if ($ini.Length -lt 4 -or $ini[0] -ne 255 -or $ini[1] -ne 254) {
         $err = 'Não foi possível buscar a configuração do ramal.'
         try { $err = ([Text.Encoding]::UTF8.GetString($ini) | ConvertFrom-Json).error } catch {}
@@ -171,7 +207,7 @@ try {
     Msg ("Não foi possível concluir a instalação.`n`n" + $_.Exception.Message + "`n`nTente de novo. Se continuar, avise o suporte e informe esta mensagem.") 'Error'
 }
 PS;
-    $ps = str_replace('__HOST__', $host, $ps);
+    $ps = str_replace(['__HOST__', '__EXT__', '__TOKEN__'], [$host, $ext, $token], $ps);
     $head = "@echo off\r\nchcp 65001 >nul\r\ntitle Instalador MicroSIP\r\necho Aguarde, abrindo o instalador...\r\n"
           . "powershell -NoProfile -ExecutionPolicy Bypass -Command \"\$f='%~f0'; \$s=[IO.File]::ReadAllText(\$f,[Text.Encoding]::UTF8); iex \$s.Substring(\$s.IndexOf('#'+'PS#')+4)\"\r\n"
           . "exit /b\r\n#PS#\r\n";

@@ -2,11 +2,9 @@
 /**
  * IPbx Prisma - Instalador do softphone para o CLIENTE (sem login).
  *
- * GET  (sem parâmetros)  -> página simples com o botão de baixar o instalador
- * GET  ?dl=1             -> Instalar-MicroSIP.cmd (pergunta só o ramal; não contém senha)
- * GET  ?ver=1            -> JSON com a última versão do MicroSIP (informação pública)
- * GET  ?cfg=1&ext=N      -> MicroSIP.ini do ramal N (UTF-16), SOMENTE enquanto a instalação estiver liberada no painel
- *                           (Instalar Softphone > Liberar instalação) ou marcada como sempre aberta.
+ * Cada ramal tem um link próprio e permanente (?t=TOKEN), gerado no painel; "Gerar novo link" cancela o anterior.
+ * ?t=TOKEN        -> página com o botão de baixar | ?t=TOKEN&dl=1 -> Instalar-MicroSIP.cmd (sem senha)
+ * ?t=TOKEN&cfg=1  -> MicroSIP.ini do ramal (UTF-16) | ?ver=1 -> última versão do MicroSIP (público)
  */
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/functions.php';
@@ -34,34 +32,35 @@ if (isset($_GET['ver'])) {
     spJson(['version' => $v['version'], 'zip' => $v['zip']]);
 }
 
+$tok = (string)($_GET['t'] ?? '');
+$linkExt = $tok !== '' ? softphoneExtByToken($tok) : '';
+$srv = softphoneServer($host);
+$srvHost = explode(':', $srv)[0];
+
 if (isset($_GET['cfg'])) {
-    if (!softphoneInstallOpen()) spJson(['error' => 'A instalação ainda não foi liberada pela central. Peça ao suporte para liberar e tente de novo.']);
-    if (!spRateOk(15)) spJson(['error' => 'Muitas tentativas. Aguarde alguns minutos e tente de novo.']);
-    $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)($_GET['ext'] ?? ''));
-    $nm = '';
-    try { $q = $db->prepare("SELECT agent_name FROM extensions_config WHERE extension = :e"); $q->execute([':e' => $ext]); $nm = (string)$q->fetchColumn(); } catch (Exception $e) {}
-    $cred = $ext !== '' ? softphoneExtSecret($ext) : ['secret' => ''];
-    if ($cred['secret'] === '') {
-        if (function_exists('pabx_log')) pabx_log('security', 'WARNING', 'Instalador do softphone: ramal inexistente ou sem senha', ['ramal' => $ext, 'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
-        spJson(['error' => "O ramal $ext não foi encontrado na central. Confira o número e tente de novo."]);
+    if (!spRateOk(30)) spJson(['error' => 'Muitas tentativas. Aguarde alguns minutos e tente de novo.']);
+    $cred = $linkExt !== '' ? softphoneExtRow($linkExt) : null;
+    if (!$cred || $cred['secret'] === '') {
+        if (function_exists('pabx_log')) pabx_log('security', 'WARNING', 'Instalador do softphone: link inválido ou ramal sem senha', ['ramal' => $linkExt, 'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
+        spJson(['error' => 'Este link não é mais válido. Peça um link novo ao suporte.']);
     }
-    if (function_exists('pabx_log')) pabx_log('security', 'INFO', "Instalador do softphone: configuração do ramal $ext entregue", ['ramal' => $ext, 'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
+    if (function_exists('pabx_log')) pabx_log('security', 'INFO', "Instalador do softphone: configuração do ramal $linkExt entregue", ['ramal' => $linkExt, 'ip' => $_SERVER['REMOTE_ADDR'] ?? '']);
     header('Content-Type: application/octet-stream');
     header('Cache-Control: no-store');
-    echo softphoneIniBytes(softphoneBuildIni($hostOnly, $ext, $nm, $cred['secret']));
+    echo softphoneIniBytes(softphoneBuildIni($srvHost, $linkExt, $cred['name'], $cred['secret']));
     exit;
 }
 
 if (isset($_GET['dl'])) {
-    if (!softphoneInstallOpen()) { http_response_code(403); echo 'Instalação não liberada. Peça ao suporte.'; exit; }
+    if ($linkExt === '') { http_response_code(404); echo 'Link inválido. Peça um link novo ao suporte.'; exit; }
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="Instalar-MicroSIP.cmd"');
     header('Cache-Control: no-store');
-    echo softphoneInstallerCmd($host);
+    echo softphoneInstallerCmd($srv, $linkExt, $tok);
     exit;
 }
 
-$open = softphoneInstallOpen();
+$open = $linkExt !== '';
 header('Content-Type: text/html; charset=utf-8');
 ?><!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Instalar o telefone no computador</title>
@@ -74,12 +73,11 @@ a.b{display:block;text-align:center;background:#4f46e5;color:#fff;text-decoratio
 <h1>Instalar o telefone no computador</h1>
 <p>Em poucos cliques o softphone (MicroSIP) fica instalado e pronto para ligar.</p>
 <?php if ($open): ?>
-<a class="b" href="?dl=1">1. Baixar o instalador</a>
+<a class="b" href="?t=<?php echo htmlspecialchars($tok); ?>&dl=1">Baixar o instalador do ramal <?php echo htmlspecialchars($linkExt); ?></a>
 <ol><li>Abra o arquivo <b>Instalar-MicroSIP</b> que foi baixado (dois cliques).</li>
-<li>Digite o <b>número do seu ramal</b> e clique em OK.</li>
-<li>Aguarde. Quando aparecer "Pronto!", é só usar o MicroSIP.</li></ol>
+<li>Aguarde alguns segundos. Quando aparecer "Pronto!", é só usar o MicroSIP.</li></ol>
 <p class="s">Se o Windows mostrar um aviso azul ("O Windows protegeu o computador"), clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>. O navegador também pode pedir para manter o arquivo: escolha <b>Manter</b>.</p>
 <?php else: ?>
-<div class="w"><b>Instalação ainda não liberada.</b><br>Peça ao suporte para liberar a instalação e atualize esta página.</div>
+<div class="w"><b>Este link não é válido.</b><br>Peça um link novo ao suporte.</div>
 <?php endif; ?>
 </div></body></html>
