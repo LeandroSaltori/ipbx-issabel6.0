@@ -79,7 +79,7 @@ define('IPBX_AUDIO_PLAYER_LOADED', 1);
     var url = 'get_audio.php?uid=' + encodeURIComponent(uid);
     document.getElementById('ap-caller').textContent = '📞 Origem: ' + (caller || '-');
     document.getElementById('ap-target').textContent = '🎯 Destino: ' + (target || '-');
-    document.getElementById('ap-dl').href = url;
+    document.getElementById('ap-dl').href = url + '&download=1';
     document.getElementById('ap-err').style.display = 'none';
     document.getElementById('ap-cur').textContent = '00:00'; document.getElementById('ap-tot').textContent = '00:00'; document.getElementById('ap-bar').value = 0;
     if (typeof d.showModal === 'function') { if (!d.open) d.showModal(); } else d.setAttribute('open', '');

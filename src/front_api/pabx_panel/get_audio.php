@@ -25,6 +25,7 @@ $file = (!$__signed && isset($_GET['file'])) ? trim($_GET['file']) : '';
 $uid  = isset($_GET['uid']) ? trim($_GET['uid']) : '';
 
 $foundPath = null;
+$dlName = null;
 
 // 1. Se for por uniqueid (gravação CDR)
 if (!empty($uid)) {
@@ -141,43 +142,56 @@ if ($foundPath) {
     $realPath = realpath($foundPath) ?: $foundPath;
     $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION));
 
-    $sox = trim((string)@shell_exec('which sox 2>/dev/null'));
-    if ($sox === '' && file_exists('/usr/bin/sox')) $sox = '/usr/bin/sox';
-    if ($sox !== '' && is_executable($sox)) {
-        header('Content-Type: audio/wav');
-        header('Content-Disposition: inline; filename="call_audio.wav"');
-        header('Cache-Control: no-cache, must-revalidate');
-        passthru(escapeshellcmd($sox) . ' ' . escapeshellarg($realPath) . ' -t wav -e signed-integer -b 16 -r 8000 -c 1 - 2>/dev/null');
-        exit;
+    // Converte para WAV 8 kHz mono UMA vez (arquivo em cache) e entrega como arquivo de verdade: com tamanho total e suporte a
+    // avançar/voltar (Range). Assim o player mostra a duração e o download não é cortado (antes a conversão era enviada em fluxo
+    // contínuo, sem tamanho, e o navegador mostrava 00:00 e o download falhava).
+    $cacheDir = rtrim(sys_get_temp_dir(), '/\\') . '/ipbx_audio_cache';
+    if (!is_dir($cacheDir)) @mkdir($cacheDir, 0700, true);
+    $cacheFile = $cacheDir . '/' . md5($realPath . '|' . @filesize($realPath) . '|' . @filemtime($realPath)) . '.wav';
+    if (!(is_file($cacheFile) && filesize($cacheFile) > 44)) {
+        $tmpOut = $cacheFile . '.' . getmypid() . '.part';
+        $sox = trim((string)@shell_exec('which sox 2>/dev/null'));
+        if ($sox === '' && file_exists('/usr/bin/sox')) $sox = '/usr/bin/sox';
+        $ffmpeg = trim((string)@shell_exec('which ffmpeg 2>/dev/null'));
+        if ($ffmpeg === '' && file_exists('/usr/bin/ffmpeg')) $ffmpeg = '/usr/bin/ffmpeg';
+        if ($sox !== '' && is_executable($sox)) {
+            @shell_exec(escapeshellcmd($sox) . ' ' . escapeshellarg($realPath) . ' -t wav -e signed-integer -b 16 -r 8000 -c 1 ' . escapeshellarg($tmpOut) . ' 2>/dev/null');
+        }
+        if (!(is_file($tmpOut) && filesize($tmpOut) > 44) && $ffmpeg !== '' && is_executable($ffmpeg)) {
+            @shell_exec(escapeshellcmd($ffmpeg) . ' -y -i ' . escapeshellarg($realPath) . ' -f wav -acodec pcm_s16le -ar 8000 -ac 1 ' . escapeshellarg($tmpOut) . ' 2>/dev/null');
+        }
+        if (is_file($tmpOut) && filesize($tmpOut) > 44) { @rename($tmpOut, $cacheFile); } else { @unlink($tmpOut); }
+        // limpeza: apaga conversões com mais de 2 dias (de vez em quando)
+        if (mt_rand(1, 20) === 1) { foreach (glob($cacheDir . '/*') ?: [] as $old) { if (@filemtime($old) < time() - 172800) @unlink($old); } }
     }
-
-    $ffmpeg = trim((string)@shell_exec('which ffmpeg 2>/dev/null'));
-    if ($ffmpeg === '' && file_exists('/usr/bin/ffmpeg')) $ffmpeg = '/usr/bin/ffmpeg';
-    if ($ffmpeg !== '' && is_executable($ffmpeg)) {
-        header('Content-Type: audio/wav');
-        header('Content-Disposition: inline; filename="call_audio.wav"');
-        header('Cache-Control: no-cache, must-revalidate');
-        passthru(escapeshellcmd($ffmpeg) . ' -i ' . escapeshellarg($realPath) . ' -f wav -acodec pcm_s16le -ar 8000 -ac 1 - 2>/dev/null');
-        exit;
+    if (is_file($cacheFile) && filesize($cacheFile) > 44) {
+        $realPath = $cacheFile;
+        $ext = 'wav';
+        $dlName = pathinfo((string)($row['recordingfile'] ?? basename($foundPath)), PATHINFO_FILENAME) . '.wav';
     }
 
     $fileSize = filesize($realPath);
     $mime = ($ext === 'mp3') ? 'audio/mpeg' : (($ext === 'ogg') ? 'audio/ogg' : (($ext === 'gsm') ? 'audio/x-gsm' : 'audio/wav'));
-    $offset = 0; $length = $fileSize;
-    if (isset($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d+)-(\d+)?/', $_SERVER['HTTP_RANGE'], $mm)) {
-        $offset = intval($mm[1]);
-        $end = (isset($mm[2]) && $mm[2] !== '') ? intval($mm[2]) : ($fileSize - 1);
-        $length = $end - $offset + 1;
+    $offset = 0; $end = $fileSize - 1;
+    if (isset($_SERVER['HTTP_RANGE']) && preg_match('/bytes=(\d*)-(\d*)/', $_SERVER['HTTP_RANGE'], $mm) && ($mm[1] !== '' || $mm[2] !== '')) {
+        if ($mm[1] === '') { $offset = max(0, $fileSize - (int)$mm[2]); }          // bytes=-N (últimos N bytes)
+        else { $offset = (int)$mm[1]; if ($mm[2] !== '') $end = min($fileSize - 1, (int)$mm[2]); }
+        if ($offset > $end || $offset >= $fileSize) { http_response_code(416); header("Content-Range: bytes */$fileSize"); exit; }
         http_response_code(206);
         header("Content-Range: bytes $offset-$end/$fileSize");
     }
+    $length = $end - $offset + 1;
+    $outName = preg_replace('/[^A-Za-z0-9._\-]/', '_', $dlName ?? basename($realPath));
     header('Content-Type: ' . $mime);
     header('Content-Length: ' . $length);
     header('Accept-Ranges: bytes');
-    header('Content-Disposition: inline; filename="' . basename($realPath) . '"');
+    header('Cache-Control: private, max-age=300');
+    header('Content-Disposition: ' . (isset($_GET['download']) ? 'attachment' : 'inline') . '; filename="' . $outName . '"');
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') exit;
+    if (function_exists('set_time_limit')) @set_time_limit(0);
     $fh = fopen($realPath, 'rb'); fseek($fh, $offset);
     $left = $length;
-    while ($left > 0 && !feof($fh)) { $buf = fread($fh, min(65536, $left)); if ($buf === false) break; echo $buf; $left -= strlen($buf); flush(); }
+    while ($left > 0 && !feof($fh)) { $buf = fread($fh, min(65536, $left)); if ($buf === false) break; echo $buf; $left -= strlen($buf); flush(); if (connection_aborted()) break; }
     fclose($fh);
     exit;
 }
