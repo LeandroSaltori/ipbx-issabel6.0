@@ -74,6 +74,10 @@ function isGroupActive($modules_array) {
                     <i class="fa-solid fa-id-card w-4 text-center"></i>
                     <span>Ramais & Atendentes</span>
                 </a>
+                <a href="index.php?module=ramais&action=softphone" class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all <?php echo isNavActive('ramais', 'softphone') ? 'bg-brand-500/20 text-brand-400 border border-brand-500/30 font-bold' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'; ?>">
+                    <i class="fa-solid fa-headset w-4 text-center"></i>
+                    <span>Instalar Softphone</span>
+                </a>
                 <a href="index.php?module=ramais&action=grupos" class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all <?php echo isNavActive('ramais', 'grupos') ? 'bg-brand-500/20 text-brand-400 border border-brand-500/30 font-bold' : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'; ?>">
                     <i class="fa-solid fa-people-group w-4 text-center"></i>
                     <span>Grupos de Chamada</span>
