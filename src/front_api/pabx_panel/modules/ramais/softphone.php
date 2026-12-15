@@ -23,9 +23,8 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
         <div>
             <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">1. Endereço da central usado pelo softphone</label>
             <div class="flex items-center gap-2"><input id="sp-server" class="w-72 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs" placeholder="ex.: cliente.ipbxprisma.cloud ou 192.168.0.251">
-                <input id="sp-port" class="w-24 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs" placeholder="Porta SIP">
-                <button type="button" id="sp-server-save" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold">Salvar endereço e porta</button></div>
-            <p class="text-[11px] text-slate-500 mt-1">A porta SIP é lida da central (5060, 5066, 5096...); corrija se o seu ramal registra em outra. É o servidor que vai no MicroSIP e no link. Use o domínio da central (nuvem) ou o IP interno (central na rede do cliente).</p>
+                <button type="button" id="sp-server-save" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold">Salvar endereço</button></div>
+            <p class="text-[11px] text-slate-500 mt-1">A porta SIP do ramal (5060, 5066, 5096...) é lida da própria central, você não precisa digitar. É o servidor que vai no MicroSIP e no link. Use o domínio da central (nuvem) ou o IP interno (central na rede do cliente).</p>
         </div>
         <div class="flex flex-wrap items-end gap-3">
             <div>
@@ -52,8 +51,8 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
     </div>
     <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
         <div class="flex flex-wrap items-end gap-3">
-            <p class="text-xs text-slate-400">Alternativa manual: com o ramal escolhido acima, veja os dados para digitar no MicroSIP.</p>
-            <button type="button" id="sp-go" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-bold">Mostrar dados do ramal</button>
+            <p class="text-xs text-slate-400">Ao escolher o ramal acima, os dados dele aparecem aqui (para digitar no MicroSIP, se precisar).</p>
+            <button type="button" id="sp-go" style="display:none" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-bold">Mostrar dados do ramal</button>
         </div>
         <div id="sp-msg" class="hidden p-3 rounded-xl text-xs font-bold"></div>
         <div id="sp-out" class="hidden space-y-4">
@@ -99,9 +98,9 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
         $('sp-link').value = d.link; $('sp-linkbox').classList.remove('hidden'); $('sp-dl-inst').href = d.link + '&dl=1';
         $('sp-wa').href = 'https://wa.me/?text=' + encodeURIComponent('Olá! Para instalar o telefone no seu computador, abra este link, baixe o arquivo e dê dois cliques nele: ' + d.link);
     }
-    spLink({}).then(d => { if (d.server) $('sp-server').value = d.server; if (d.port) $('sp-port').value = d.port; });
-    $('sp-server-save').onclick = async function () { const d = await spLink({ server: $('sp-server').value, port: $('sp-port').value, ext: $('sp-ext').value }); if (d.server) $('sp-server').value = d.server; if (d.port) $('sp-port').value = d.port; spShowLink(d); this.textContent = 'Salvo'; setTimeout(() => this.textContent = 'Salvar endereço e porta', 1500); };
-    $('sp-ext').addEventListener('change', function () { $('sp-linkbox').classList.add('hidden'); });
+    spLink({}).then(d => { if (d.server) $('sp-server').value = d.server; });
+    $('sp-server-save').onclick = async function () { const d = await spLink({ server: $('sp-server').value, ext: $('sp-ext').value }); if (d.server) $('sp-server').value = d.server; spShowLink(d); this.textContent = 'Salvo'; setTimeout(() => this.textContent = 'Salvar endereço', 1500); };
+    $('sp-ext').addEventListener('change', function () { $('sp-linkbox').classList.add('hidden'); if (this.value) $('sp-go').click(); else $('sp-out').classList.add('hidden'); });
     $('sp-gen').onclick = async function () { if (!$('sp-ext').value) { alert('Escolha o ramal primeiro.'); return; } spShowLink(await spLink({ ext: $('sp-ext').value })); };
     $('sp-regen').onclick = async function () { if (!confirm('Gerar um novo link? O link anterior deste ramal deixa de funcionar.')) return; spShowLink(await spLink({ ext: $('sp-ext').value, regen: true })); };
     $('sp-link-copy').onclick = async function () { try { await navigator.clipboard.writeText($('sp-link').value); } catch (e) { $('sp-link').select(); document.execCommand('copy'); } this.textContent = 'Copiado'; setTimeout(() => this.textContent = 'Copiar link', 1500); };
@@ -112,7 +111,7 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
             const d = await (await fetch('index.php?api_action=softphone_info&ext=' + encodeURIComponent(ext), { credentials: 'same-origin' })).json();
             if (!d.success) { msg('Erro: ' + (d.error || 'falha ao consultar a central'), false); return; }
             const f = $('sp-fields'); f.innerHTML = '';
-            [['Servidor / Domínio', d.host], ['Usuário', d.ext], ['Nome de exibição', d.name || d.ext], ['Diretório de usuários', d.directory]].forEach(a => f.appendChild(field(a[0], a[1], false)));
+            [['Servidor SIP (com porta)', d.host + (d.port ? ':' + d.port : '')], ['Domínio', d.host], ['Usuário', d.ext], ['Nome de exibição', d.name || d.ext], ['Diretório de usuários', d.directory]].forEach(a => f.appendChild(field(a[0], a[1], false)));
             f.appendChild(field('Senha do ramal', d.secret, true));
             $('sp-dl-ini').href = 'index.php?api_action=softphone_ini&ext=' + encodeURIComponent(ext);
             $('sp-dl-exe').href = d.microsip.exe; $('sp-dl-zip').href = d.microsip.zip;

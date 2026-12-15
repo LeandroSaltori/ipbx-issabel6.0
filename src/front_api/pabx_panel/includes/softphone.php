@@ -109,10 +109,29 @@ function softphoneServer($fallback = '') {
     return $v !== '' ? $v : $clean($fallback);
 }
 
-/** Porta SIP (UDP) da central: valor salvo na tela, ou lida da configuração do Asterisk (pjsip/sip). '' = padrão 5060. */
-function softphoneSipPort() {
+/**
+ * Porta SIP (UDP) que o ramal usa para registrar, lida da própria central: transporte do ramal (pjsip show endpoint) casado
+ * com pjsip show transports; sem isso, o primeiro transporte UDP; depois chan_sip, arquivos de configuração e banco.
+ * '' = não achou (o softphone usa o padrão 5060). Valor salvo em softphone_port (uso avançado) tem prioridade.
+ */
+function softphoneSipPort($ext = '') {
     $sv = preg_replace('/\D/', '', (string)getSetting('softphone_port'));
     if ($sv !== '') return $sv;
+    $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)$ext);
+    try {
+        $tr = (string)asteriskCliOutput('pjsip show transports');
+        $map = []; $first = '';
+        foreach (preg_split('/\r\n|\n/', $tr) as $ln) {
+            if (preg_match('/^\s*Transport:\s+(\S+)\s+udp\s+\d+\s+\d+\s+\S*:(\d{2,5})\s*$/i', $ln, $m)) { $map[$m[1]] = $m[2]; if ($first === '') $first = $m[2]; }
+        }
+        if ($ext !== '' && $map) {
+            $ep = (string)asteriskCliOutput('pjsip show endpoint ' . $ext);
+            if (preg_match('/^\s*transport\s*:\s*(\S+)/mi', $ep, $m) && isset($map[$m[1]])) return $map[$m[1]];
+        }
+        if ($first !== '') return $first;
+        $ss = (string)asteriskCliOutput('sip show settings');
+        if (preg_match('/UDP Bindaddress:\s*\S*:(\d{2,5})/i', $ss, $m)) return $m[1];
+    } catch (Throwable $e) {}
     foreach (['pjsip.transports_additional.conf', 'pjsip.transports.conf', 'pjsip.transports_custom.conf'] as $f) {
         $txt = @file_get_contents('/etc/asterisk/' . $f);
         if (!$txt) continue;
@@ -123,7 +142,7 @@ function softphoneSipPort() {
     try {
         $ast = getAsteriskDBConnection();
         if ($ast) { $st = $ast->query("SELECT data FROM sip_general WHERE keyword='bindport' LIMIT 1"); $v = $st ? preg_replace('/\D/', '', (string)$st->fetchColumn()) : ''; if ($v !== '') return $v; }
-    } catch (Exception $e) {}
+    } catch (Throwable $e) {}
     return '';
 }
 

@@ -117,13 +117,9 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
             saveSetting('softphone_server', $sv);
             if (function_exists('logUserAction')) logUserAction('Softphone: endereço da central alterado', $sv, 'CONFIG');
         }
-        if (array_key_exists('port', $body)) {
-            saveSetting('softphone_port', preg_replace('/\D/', '', (string)$body['port']));
-            if (function_exists('logUserAction')) logUserAction('Softphone: porta SIP alterada', preg_replace('/\D/', '', (string)$body['port']), 'CONFIG');
-        }
         $srv = softphoneServer((string)($_SERVER['HTTP_HOST'] ?? ''));
         $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)($body['ext'] ?? ''));
-        $res = ['success' => true, 'server' => $srv, 'port' => softphoneSipPort(), 'saved' => softphoneServer('') !== ''];
+        $res = ['success' => true, 'server' => $srv, 'port' => softphoneSipPort(preg_replace('/[^0-9A-Za-z_\-]/', '', (string)($body['ext'] ?? ''))), 'saved' => softphoneServer('') !== ''];
         if ($ext !== '') {
             $tk = softphoneToken($ext, !empty($body['regen']));
             if (!empty($body['regen']) && function_exists('logUserAction')) logUserAction('Softphone: novo link de instalação', "Ramal $ext", 'CONFIG');
@@ -151,11 +147,11 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
             header('Content-Type: application/octet-stream');
             header('Content-Disposition: attachment; filename="MicroSIP.ini"');
             header('Cache-Control: no-store');
-            echo softphoneIniBytes(softphoneBuildIni($host, $ext, $nm, $cred['secret'], softphoneSipPort()));
+            echo softphoneIniBytes(softphoneBuildIni($host, $ext, $nm, $cred['secret'], softphoneSipPort($ext)));
             exit;
         }
         header('Cache-Control: no-store');
-        echo json_encode(['success' => true, 'ext' => $ext, 'name' => $nm, 'host' => $host, 'secret' => $cred['secret'], 'directory' => "https://$host/agenda.php", 'microsip' => softphoneLatestMicrosip()], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['success' => true, 'ext' => $ext, 'name' => $nm, 'host' => $host, 'port' => softphoneSipPort($ext), 'secret' => $cred['secret'], 'directory' => "https://$host/agenda.php", 'microsip' => softphoneLatestMicrosip()], JSON_UNESCAPED_UNICODE);
         exit;
     }
 
