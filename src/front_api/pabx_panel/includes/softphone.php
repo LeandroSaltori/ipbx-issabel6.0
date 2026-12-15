@@ -212,10 +212,30 @@ try {
     }
     $target = Join-Path $dir 'microsip.exe'
     $sh = New-Object -ComObject WScript.Shell
-    foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Startup'))) {
+    foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('Programs'))) {
         $lnk = $sh.CreateShortcut((Join-Path $folder 'MicroSIP.lnk'))
         $lnk.TargetPath = $target; $lnk.WorkingDirectory = $dir; $lnk.Save()
     }
+    # Registra como programa instalado (Configurações > Aplicativos) e cria o desinstalador
+    $unPath = Join-Path $dir 'desinstalar.ps1'
+    $unLines = @(
+        'Get-Process -Name microsip -ErrorAction SilentlyContinue | Stop-Process -Force',
+        '$d = Split-Path -Parent $MyInvocation.MyCommand.Path',
+        'foreach ($f in @([Environment]::GetFolderPath(''Desktop''), [Environment]::GetFolderPath(''Startup''), [Environment]::GetFolderPath(''Programs''))) { Remove-Item (Join-Path $f ''MicroSIP.lnk'') -Force -ErrorAction SilentlyContinue }',
+        'Remove-Item ''HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MicroSIP'' -Recurse -Force -ErrorAction SilentlyContinue',
+        'Start-Process cmd -WindowStyle Hidden -ArgumentList (''/c ping -n 3 127.0.0.1 >nul & rmdir /s /q "'' + $d + ''"'')'
+    )
+    Set-Content -Path $unPath -Value $unLines -Encoding UTF8
+    $rk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MicroSIP'
+    New-Item -Path $rk -Force | Out-Null
+    Set-ItemProperty -Path $rk -Name 'DisplayName' -Value 'MicroSIP'
+    Set-ItemProperty -Path $rk -Name 'DisplayVersion' -Value ([string]$v.version)
+    Set-ItemProperty -Path $rk -Name 'Publisher' -Value 'MicroSIP (instalado pela IPbx Prisma)'
+    Set-ItemProperty -Path $rk -Name 'InstallLocation' -Value $dir
+    Set-ItemProperty -Path $rk -Name 'DisplayIcon' -Value $target
+    Set-ItemProperty -Path $rk -Name 'UninstallString' -Value ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $unPath + '"')
+    Set-ItemProperty -Path $rk -Name 'NoModify' -Value 1 -Type DWord
+    Set-ItemProperty -Path $rk -Name 'NoRepair' -Value 1 -Type DWord
     Remove-Item $zip -Force -ErrorAction SilentlyContinue
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     Start-Process $target
