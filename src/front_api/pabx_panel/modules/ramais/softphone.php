@@ -11,6 +11,19 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
         <h2 class="text-lg font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-headset text-brand-400"></i> Instalar softphone (MicroSIP)</h2>
         <p class="text-xs text-slate-400 mt-1">Escolha o ramal e o painel mostra tudo pronto para configurar o MicroSIP no computador do cliente: servidor, usuário, senha (lida direto da central), diretório de usuários e o link da versão mais nova.</p>
     </div>
+    <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h3 class="text-sm font-extrabold text-white flex items-center gap-2"><i class="fa-solid fa-link text-brand-400"></i> Instalador para o cliente (ele digita só o ramal)</h3>
+        <p class="text-xs text-slate-400">Mande o link abaixo ao cliente. Ele baixa um arquivo, abre, digita o número do ramal e o MicroSIP se instala e se configura sozinho. Para ninguém conseguir a senha de um ramal só adivinhando o número, a instalação só funciona enquanto estiver <b>liberada</b>.</p>
+        <div class="flex items-center gap-2"><input id="sp-link" readonly class="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs" value="">
+            <button type="button" id="sp-link-copy" class="px-2.5 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-bold">Copiar link</button></div>
+        <div class="flex flex-wrap items-center gap-2">
+            <span id="sp-open-state" class="text-xs font-bold text-slate-300">Carregando...</span>
+            <button type="button" class="sp-open px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold" data-min="60">Liberar por 1 hora</button>
+            <button type="button" class="sp-open px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold" data-min="480">Liberar por 8 horas</button>
+            <button type="button" class="sp-open px-3 py-1.5 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold" data-min="0">Fechar agora</button>
+            <label class="text-xs text-slate-300 flex items-center gap-1.5 ml-2"><input type="checkbox" id="sp-always"> Deixar sempre liberado (menos seguro)</label>
+        </div>
+    </div>
     <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
         <div class="flex flex-wrap items-end gap-3">
             <div>
@@ -34,7 +47,7 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
             </div>
             <p id="sp-ver" class="text-[11px] text-slate-400"></p>
             <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 space-y-1.5">
-                <div class="font-bold text-white mb-1">Passo a passo no computador do cliente</div>
+                <div class="font-bold text-white mb-1">Alternativa manual (só se o instalador não puder ser usado)</div>
                 <div>1. Baixe e instale o MicroSIP pelo botão acima (instalador).</div>
                 <div>2. Feche o MicroSIP se ele abrir sozinho. Pressione <b>Windows + R</b>, digite <span class="font-mono text-brand-300">%AppData%\MicroSIP</span> e dê Enter.</div>
                 <div>3. Copie o <b>MicroSIP.ini</b> baixado aqui para essa pasta (substitua o existente) e abra o MicroSIP. Ele já abre registrado e com os atalhos.</div>
@@ -59,6 +72,21 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
         c.onclick = async () => { try { await navigator.clipboard.writeText(value); } catch (e) { const t = document.createElement('textarea'); t.value = value; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } c.textContent = 'Copiado'; setTimeout(() => c.textContent = 'Copiar', 1500); };
         row.appendChild(c); d.appendChild(l); d.appendChild(row); return d;
     }
+    async function spOpen(body) {
+        try {
+            const d = await (await fetch('index.php?api_action=softphone_open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })).json();
+            if (!d.success) { $('sp-open-state').textContent = 'Erro: ' + (d.error || 'falha'); return; }
+            $('sp-always').checked = !!d.always;
+            const el = $('sp-open-state');
+            el.textContent = d.always ? 'Instalação: SEMPRE LIBERADA' : (d.open ? 'Instalação: LIBERADA até ' + d.until : 'Instalação: FECHADA');
+            el.className = 'text-xs font-bold ' + (d.open ? 'text-emerald-300' : 'text-slate-300');
+        } catch (e) { $('sp-open-state').textContent = 'Erro: ' + e.message; }
+    }
+    $('sp-link').value = location.origin + location.pathname.replace(/\/[^\/]*$/, '/') + 'softphone.php';
+    $('sp-link-copy').onclick = async function () { try { await navigator.clipboard.writeText($('sp-link').value); } catch (e) { $('sp-link').select(); document.execCommand('copy'); } this.textContent = 'Copiado'; setTimeout(() => this.textContent = 'Copiar link', 1500); };
+    document.querySelectorAll('.sp-open').forEach(b => b.onclick = () => spOpen({ minutes: parseInt(b.dataset.min, 10) }));
+    $('sp-always').onchange = function () { spOpen({ always: this.checked }); };
+    spOpen({});
     $('sp-go').onclick = async function () {
         const ext = $('sp-ext').value; if (!ext) { msg('Escolha um ramal.', false); return; }
         this.disabled = true; $('sp-out').classList.add('hidden'); $('sp-msg').classList.add('hidden');

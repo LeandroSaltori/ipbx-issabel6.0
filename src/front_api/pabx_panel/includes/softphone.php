@@ -92,3 +92,88 @@ function softphoneBuildIni($host, $ext, $name, $secret) {
 
 /** MicroSIP.ini é UTF-16 LE com BOM. */
 function softphoneIniBytes($text) { return "\xFF\xFE" . mb_convert_encoding($text, 'UTF-16LE', 'UTF-8'); }
+
+/** Instalação liberada para o cliente? (janela temporária ativada no painel, ou sempre aberta se o administrador escolheu) */
+function softphoneInstallOpen() {
+    if (getSetting('softphone_always_open') === '1') return true;
+    return (int)getSetting('softphone_open_until') > time();
+}
+
+/** Arquivo .cmd do cliente: pergunta só o ramal e faz o resto. Não contém senha. $host = endereço da central. */
+function softphoneInstallerCmd($host) {
+    $host = preg_replace('/[^a-z0-9.:\-]/', '', strtolower((string)$host));
+    $ps = <<<'PS'
+$ErrorActionPreference = 'Stop'
+$Server = '__HOST__'
+Add-Type -AssemblyName Microsoft.VisualBasic
+Add-Type -AssemblyName System.Windows.Forms
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+if ($Server -match '^\d+\.\d+\.\d+\.\d+') { [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true } }
+$Log = Join-Path $env:TEMP 'ipbx-microsip.log'
+function Msg($t, $icon = 'Information') { [void][Windows.Forms.MessageBox]::Show($t, 'Instalador MicroSIP', 'OK', $icon) }
+function Say($t) { Write-Host $t; Add-Content -Path $Log -Value ((Get-Date -Format 's') + ' ' + $t) }
+try {
+    Clear-Host
+    Write-Host ''
+    Write-Host '  INSTALADOR DO SOFTPHONE (MicroSIP)' -ForegroundColor Cyan
+    Write-Host ''
+    $ext = [Microsoft.VisualBasic.Interaction]::InputBox("Digite o número do seu ramal e clique em OK.", "Instalador MicroSIP", "")
+    $ext = $ext.Trim()
+    if ($ext -eq '') { exit }
+    if ($ext -notmatch '^\d{2,8}$') { Msg 'O ramal deve ter somente números. Abra o instalador de novo e digite o número do seu ramal.' 'Warning'; exit }
+    $wc = New-Object Net.WebClient
+    $wc.Headers['User-Agent'] = 'IPbxPrismaInstaller'
+    Say "Buscando a configuração do ramal $ext..."
+    $ini = $wc.DownloadData("https://$Server/front_api/softphone.php?cfg=1&ext=$ext")
+    if ($ini.Length -lt 4 -or $ini[0] -ne 255 -or $ini[1] -ne 254) {
+        $err = 'Não foi possível buscar a configuração do ramal.'
+        try { $err = ([Text.Encoding]::UTF8.GetString($ini) | ConvertFrom-Json).error } catch {}
+        Say $err; Msg $err 'Warning'; exit
+    }
+    $v = $wc.DownloadString("https://$Server/front_api/softphone.php?ver=1") | ConvertFrom-Json
+    $dir = Join-Path $env:LOCALAPPDATA 'MicroSIP'
+    $iniPath = Join-Path $dir 'microsip.ini'
+    $writeIni = $true
+    if (Test-Path $iniPath) {
+        $r = [Windows.Forms.MessageBox]::Show("Este computador já tem o MicroSIP configurado.`n`nSIM = refazer a configuração com o ramal $ext`nNÃO = só atualizar o programa e manter como está", 'Instalador MicroSIP', 'YesNo', 'Question')
+        if ($r -ne 'Yes') { $writeIni = $false }
+    }
+    Say "Baixando o MicroSIP $($v.version) do site oficial (aguarde)..."
+    $zip = Join-Path $env:TEMP 'microsip-prisma.zip'
+    $tmp = Join-Path $env:TEMP 'microsip-prisma'
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    $wc.DownloadFile($v.zip, $zip)
+    Say 'Instalando...'
+    Get-Process -Name microsip -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 1
+    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    $exe = Get-ChildItem -Path $tmp -Filter microsip.exe -Recurse | Select-Object -First 1
+    if (-not $exe) { throw 'O arquivo baixado não contém o MicroSIP.' }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $dir -Recurse -Force
+    if ($writeIni) {
+        if (Test-Path $iniPath) { Copy-Item $iniPath ($iniPath + '.bak') -Force }
+        [IO.File]::WriteAllBytes($iniPath, $ini)
+    }
+    $target = Join-Path $dir 'microsip.exe'
+    $sh = New-Object -ComObject WScript.Shell
+    foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Startup'))) {
+        $lnk = $sh.CreateShortcut((Join-Path $folder 'MicroSIP.lnk'))
+        $lnk.TargetPath = $target; $lnk.WorkingDirectory = $dir; $lnk.Save()
+    }
+    Remove-Item $zip -Force -ErrorAction SilentlyContinue
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Start-Process $target
+    Say 'Concluído.'
+    Msg "Pronto! O MicroSIP foi instalado e já está aberto com o ramal $ext.`n`nUm atalho foi criado na área de trabalho e ele abre sozinho com o Windows." 'Information'
+} catch {
+    Say ('ERRO: ' + $_.Exception.Message)
+    Msg ("Não foi possível concluir a instalação.`n`n" + $_.Exception.Message + "`n`nTente de novo. Se continuar, avise o suporte e informe esta mensagem.") 'Error'
+}
+PS;
+    $ps = str_replace('__HOST__', $host, $ps);
+    $head = "@echo off\r\nchcp 65001 >nul\r\ntitle Instalador MicroSIP\r\necho Aguarde, abrindo o instalador...\r\n"
+          . "powershell -NoProfile -ExecutionPolicy Bypass -Command \"\$f='%~f0'; \$s=[IO.File]::ReadAllText(\$f,[Text.Encoding]::UTF8); iex \$s.Substring(\$s.IndexOf('#'+'PS#')+4)\"\r\n"
+          . "exit /b\r\n#PS#\r\n";
+    return $head . str_replace("\r\n", "\n", $ps) . "\r\n";
+}
