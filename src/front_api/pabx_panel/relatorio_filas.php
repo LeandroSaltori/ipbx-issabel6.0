@@ -10,6 +10,7 @@ date_default_timezone_set('America/Sao_Paulo');
 // Exige sessão do painel (este arquivo serve gravações e relatórios)
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once __DIR__ . '/includes/audio_serve.php';
 authGate('plain');
 
 // Garantir UTF-8 nos cabe&#231;alhos HTTP e ambiente PHP
@@ -147,79 +148,8 @@ if (isset($_GET['action']) && in_array($_GET['action'], array('stream_audio', 'd
         exit;
     }
 
-    // Streaming de Audio com Transcoding de Alta Compatibilidade (Chrome/Edge/Firefox)
-    $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION));
-
-    // 1. Tentar SoX forcao conversao para PCM 16-bit WAV (8000Hz, Mono, Signed Integer)
-    $sox = trim(@shell_exec('which sox 2>/dev/null'));
-    if (empty($sox) && file_exists('/usr/bin/sox')) $sox = '/usr/bin/sox';
-    if (!empty($sox) && is_executable($sox)) {
-        header('Content-Type: audio/wav');
-        header('Content-Disposition: inline; filename="call_audio.wav"');
-        header('Cache-Control: no-cache, must-revalidate');
-        header('Pragma: no-cache');
-        passthru(escapeshellcmd($sox) . ' ' . escapeshellarg($realPath) . ' -t wav -e signed-integer -b 16 -r 8000 -c 1 - 2>/dev/null');
-        exit;
-    }
-
-    // 2. Tentar FFmpeg para conversao em tempo real para PCM WAV
-    $ffmpeg = trim(@shell_exec('which ffmpeg 2>/dev/null'));
-    if (!empty($ffmpeg) && is_executable($ffmpeg)) {
-        header('Content-Type: audio/wav');
-        header('Content-Disposition: inline; filename="call_audio.wav"');
-        header('Cache-Control: no-cache, must-revalidate');
-        header('Pragma: no-cache');
-        passthru(escapeshellcmd($ffmpeg) . ' -i ' . escapeshellarg($realPath) . ' -f wav -acodec pcm_s16le -ar 8000 -ac 1 - 2>/dev/null');
-        exit;
-    }
-
-    // 3. Tentar LAME para MP3
-    $lame = trim(@shell_exec('which lame 2>/dev/null'));
-    if (!empty($lame) && is_executable($lame)) {
-        header('Content-Type: audio/mpeg');
-        header('Content-Disposition: inline; filename="call_audio.mp3"');
-        header('Cache-Control: no-cache, must-revalidate');
-        header('Pragma: no-cache');
-        passthru(escapeshellcmd($lame) . ' -b 64 ' . escapeshellarg($realPath) . ' - 2>/dev/null');
-        exit;
-    }
-
-    // 4. Streaming Direto com HTTP Byte-Ranges (Fallback)
-    $fileSize = filesize($realPath);
-    $mime = ($ext === 'mp3') ? 'audio/mpeg' : (($ext === 'ogg') ? 'audio/ogg' : 'audio/wav');
-    $offset = 0;
-    $length = $fileSize;
-
-    if (isset($_SERVER['HTTP_RANGE'])) {
-        preg_match('/bytes=(\d+)-(\d+)?/', $_SERVER['HTTP_RANGE'], $matches);
-        $offset = intval($matches[1]);
-        $end = (isset($matches[2]) && $matches[2] !== '') ? intval($matches[2]) : ($fileSize - 1);
-        $length = $end - $offset + 1;
-        http_response_code(206);
-        header('HTTP/1.1 206 Partial Content');
-        header("Content-Range: bytes $offset-$end/$fileSize");
-    } else {
-        http_response_code(200);
-    }
-
-    header('Content-Type: ' . $mime);
-    header('Content-Length: ' . $length);
-    header('Content-Disposition: inline; filename="' . basename($realPath) . '"');
-    header('Accept-Ranges: bytes');
-    header('Cache-Control: no-cache, must-revalidate');
-
-    $fp = fopen($realPath, 'rb');
-    fseek($fp, $offset);
-    $bufferSize = 8192;
-    $bytesSent = 0;
-    while (!feof($fp) && $bytesSent < $length) {
-        $read = min($bufferSize, $length - $bytesSent);
-        echo fread($fp, $read);
-        flush();
-        $bytesSent += $read;
-    }
-    fclose($fp);
-    exit;
+    // Converte uma vez (cache) e entrega como arquivo completo, com tamanho e Range (player com duração, download inteiro).
+    ipbxAudioServe(array($realPath), '', false);
 }
 
 
