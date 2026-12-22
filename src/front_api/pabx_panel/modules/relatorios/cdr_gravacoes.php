@@ -420,7 +420,7 @@ function exportToCSV() {
                                          <?php if (!empty($c['recordingfile'])): ?>
                                              <?php if (hasUserPermission('listen_recordings')): ?>
                                                  <button type="button" onclick="ipbxOpenPlayer('<?php echo htmlspecialchars(rawurlencode($c['uniqueid']), ENT_QUOTES); ?>','<?php echo htmlspecialchars(addslashes($c['src']), ENT_QUOTES); ?>','<?php echo htmlspecialchars(addslashes($c['dst']), ENT_QUOTES); ?>')" title="Ouvir gravação" style="white-space:nowrap !important;flex-shrink:0 !important;width:auto !important;overflow:visible !important;text-overflow:clip !important;" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-full text-[11px] font-bold"><i class="fa-solid fa-play"></i> Ouvir</button>
-                                                 <a href="get_audio.php?uid=<?php echo urlencode($c['uniqueid']); ?>" download title="📥 Download Áudio .WAV da Chamada" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition">
+                                                 <a href="get_audio.php?uid=<?php echo urlencode($c['uniqueid']); ?>&download=1" download title="📥 Download Áudio .WAV da Chamada" class="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition">
                                                      <i class="fa-solid fa-download"></i>
                                                  </a>
 
