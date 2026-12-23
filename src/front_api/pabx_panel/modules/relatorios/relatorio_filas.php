@@ -129,6 +129,9 @@ if ($conn) {
     }
 }
 
+// O nome cadastrado na central vale mais que a cópia do painel
+if (function_exists('getQueuesMap')) foreach (getQueuesMap() as $__n => $__v) $queueDescrMap[(string)$__n] = $__v;
+
 // Função de formatação sem duplicação do número de fila
 function getQDescr($qRaw, $queueDescrMap) {
     $qTrim = trim($qRaw);

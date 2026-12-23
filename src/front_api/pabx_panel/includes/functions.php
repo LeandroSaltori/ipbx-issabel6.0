@@ -653,6 +653,13 @@ function syncPrismaAssets() {
         }
 
         $queues_found = [];
+        // 0. Formato padrão da central: uma linha por fila, nome na coluna descr
+        try {
+            $q_qc0 = $ast_db->query("SELECT extension, descr FROM queues_config WHERE extension != '' AND descr != ''");
+            if ($q_qc0) while ($row = $q_qc0->fetch(PDO::FETCH_ASSOC)) {
+                if (queueCleanName(trim($row['extension']), $row['descr']) !== '') $queues_found[trim($row['extension'])] = trim($row['descr']);
+            }
+        } catch (Exception $eq0) {}
         // 1. Chave-Valor no PABX/FreePBX (queues_config com keyword = 'description', 'descr', 'name' ou 'displayname')
         try {
             $q_qc1 = $ast_db->query("SELECT extension, 
@@ -733,8 +740,7 @@ function syncPrismaAssets() {
 
             $default_q_msg = function_exists('getRule') ? getRule('queue_abandon_msg_default') : 'Atendimento encerrado.';
             foreach ($queues_found as $qnum => $qname) {
-                $cleanName = trim(str_ireplace(["Fila {$qnum}", "Fila", $qnum], '', $qname));
-                $cleanName = ltrim($cleanName, ' -:');
+                $cleanName = queueCleanName($qnum, $qname);
                 $finalDisplayName = !empty($cleanName) ? "Fila {$qnum} - {$cleanName}" : "Fila {$qnum}";
                 
                 $stmt_q->execute([':num' => $qnum, ':name' => $finalDisplayName, ':default_msg' => $default_q_msg]);
@@ -1346,6 +1352,7 @@ function getAsteriskQueuesRealtimeStatus($period = 'today') {
             'id' => $q['id'],
             'queue_number' => $qnum,
             'queue_name' => formatEndpointName($qnum),
+            'queue_label' => queueCleanName($qnum, getQueuesMap()[$qnum] ?? ''),   // só o nome, para o título do cartão
             'abandon_enabled' => $q['abandon_enabled'],
             'abandon_msg' => $q['abandon_msg'],
             'supervisor_whatsapp' => $q['supervisor_whatsapp'],
@@ -3616,6 +3623,11 @@ function getAsteriskDBConnection() {
  * Helper global para obter mapeamento de Filas (Número => Nome da Fila)
  */
 /** Mapa de filas guardado na memória durante a requisição: antes cada chamada refazia 4 consultas, uma por origem/destino de cada linha dos relatórios. */
+/** Nome da fila sem o prefixo "Fila 5010 - "; '' quando não há nome de verdade. */
+function queueCleanName($num, $name) {
+    $n = trim(preg_replace('/^\s*(?:fila\s*)?#?\s*' . preg_quote((string)$num, '/') . '\b[\s\-_:]*/iu', '', trim((string)$name), 1));
+    return strcasecmp($n, (string)$num) === 0 ? '' : $n;
+}
 function getQueuesMap($fresh = false) {
     static $cache = null;
     if ($cache === null || $fresh) $cache = getQueuesMapRaw();
@@ -3625,23 +3637,7 @@ function getQueuesMapRaw() {
     global $db;
     $map = [];
     
-    // 1. SQLite Local
-    if ($db) {
-        try {
-            $stmt = $db->query("SELECT queue_number, queue_name FROM queues_config");
-            if ($stmt) {
-                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                    $qnum = trim($row['queue_number']);
-                    $qname = trim($row['queue_name']);
-                    if (!empty($qnum) && !empty($qname) && strcasecmp($qname, $qnum) !== 0) {
-                        $map[$qnum] = $qname;
-                    }
-                }
-            }
-        } catch (Exception $e) {}
-    }
-
-    // 2. MySQL Asterisk (PABX / FreePBX)
+    // O nome cadastrado na central manda (renomeou lá, muda aqui na hora)
     $ast_db = getAsteriskDBConnection();
     if ($ast_db) {
         // Query 1: queues_config (coluna descr)
@@ -3685,6 +3681,22 @@ function getQueuesMapRaw() {
                 }
             }
         } catch (Exception $eq2) {}
+    }
+
+    // Por último, a cópia do painel (central fora do ar ou outro formato). "Fila 5010" é só um nome provisório: não vale como nome
+    if ($db) {
+        try {
+            $stmt = $db->query("SELECT queue_number, queue_name FROM queues_config");
+            if ($stmt) {
+                while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                    $qnum = trim($row['queue_number']);
+                    $qname = trim($row['queue_name']);
+                    if (!empty($qnum) && !isset($map[$qnum]) && queueCleanName($qnum, $qname) !== '') {
+                        $map[$qnum] = $qname;
+                    }
+                }
+            }
+        } catch (Exception $e) {}
     }
 
     return $map;
@@ -3758,9 +3770,7 @@ function formatEndpointName($id, $queuesMap = null, $extensionsMap = null) {
 
     // 1. Se for FILA -> Retorna "5002 - Porteiro"
     if (isset($queuesMap[$cleanId]) && !empty($queuesMap[$cleanId])) {
-        $qName = trim(str_ireplace(["Fila {$cleanId}", "Fila", $cleanId], '', $queuesMap[$cleanId]));
-        $qName = ltrim($qName, ' -:()');
-        $qName = rtrim($qName, ')');
+        $qName = queueCleanName($cleanId, $queuesMap[$cleanId]);
         return !empty($qName) ? "{$cleanId} - {$qName}" : $cleanId;
     }
 
@@ -3794,8 +3804,7 @@ function getContactsMap() {
     // Mapear Filas (retornando NÚMERO - NOME)
     $queueMap = getQueuesMap();
     foreach ($queueMap as $qnum => $title) {
-        $cleanName = trim(str_ireplace(["Fila {$qnum}", "Fila", $qnum], '', $title));
-        $cleanName = ltrim($cleanName, ' -:');
+        $cleanName = queueCleanName($qnum, $title);
         $map[$qnum] = ['name' => !empty($cleanName) ? "{$qnum} - {$cleanName}" : $qnum];
     }
 
@@ -5475,7 +5484,7 @@ function processQueueAbandonNotifications($ast) {
             $caller = preg_replace('/\D/', '', (string)$q_enter->fetchColumn());
             if ($caller === '' || strlen($caller) < 8) { $out['skipped']++; $advance($ev['id']); continue; } // sem número externo identificável
 
-            $q_name = !empty($cfg['queue_name']) ? $cfg['queue_name'] : $q;
+            $q_name = queueCleanName($q, getQueuesMap()[$q] ?? $cfg['queue_name']); if ($q_name === '') $q_name = !empty($cfg['queue_name']) ? $cfg['queue_name'] : $q;   // cliente lê só o nome do setor, sem o número da fila
             $tpl = !empty($cfg['abandon_msg']) ? $cfg['abandon_msg'] : getRule('queue_abandon_msg_default');
             if (empty($tpl)) { $tpl = 'Olá! Vimos que você ligou para o setor {NOME_FILA} às {DATA_HORA} e a chamada não pôde ser atendida. Em breve entraremos em contato!'; }
             $msg = str_replace(['{NOME_FILA}', '{CLIENTE}', '{DATA_HORA}'], [$q_name, $caller, $now], $tpl);

@@ -193,7 +193,7 @@ if (!empty($db_queues)) {
 
     foreach ($db_queues as $dq) {
         $num = $dq['queue_number'];
-        $name = !empty($dq['queue_name']) ? $dq['queue_name'] : "Fila $num";
+        $name = ($__ql = queueCleanName($num, getQueuesMap()[$num] ?? $dq['queue_name'])) !== '' ? "Fila $num - $__ql" : "Fila $num";
         $cnt = $q_counts[$num] ?? 0;
         $pct = $total_q_calls > 0 ? round(($cnt / $total_q_calls) * 100, 1) : 0;
         $members = isset($queue_members_map[$num]) ? $queue_members_map[$num] : [];

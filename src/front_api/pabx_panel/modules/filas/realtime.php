@@ -52,7 +52,7 @@ if ($period_preset === 'quarter')   $date_label = "Últimos 3 Meses";
             <!-- Pesquisa -->
             <div class="relative w-52">
                 <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-slate-400 text-xs"></i>
-                <input type="text" id="queue-search-input" onkeyup="filterQueuesDisplay()" placeholder="Filtrar por fila..."
+                <input type="text" id="queue-search-input" onkeyup="filterQueuesDisplay()" placeholder="Nome ou número..."
                        class="w-full pl-9 pr-4 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-purple-500 font-mono">
             </div>
 
@@ -172,6 +172,7 @@ if ($period_preset === 'quarter')   $date_label = "Últimos 3 Meses";
 </div>
 
 <script>
+const qEsc = s => String(s || '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 let _queueViewMode = 'cards';
 let _queueRefreshInterval = null;
 
@@ -302,16 +303,20 @@ async function loadQueuesRealtime(isSilent = false) {
                 </div>`;
             }).join('') : '<div class="text-slate-500 text-xs italic py-1">Nenhum agente logado.</div>';
 
-            const qStr = q.queue_name || q.queue_number;
-            const displayQueueTitle = qStr.includes(String(q.queue_number)) ? (qStr.toLowerCase().startsWith('fila') ? qStr : `Fila ${qStr}`) : `Fila ${q.queue_number} - ${qStr}`;
+            const qLabel = qEsc(q.queue_label);
+            const displayQueueTitle = qLabel ? `${qLabel} (Fila ${q.queue_number})` : `Fila ${q.queue_number}`;
 
             return `<div class="queue-item-card bg-slate-900/90 border ${borderCls} rounded-3xl p-5 shadow-xl space-y-4 transition">
                 <!-- Header -->
                 <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-                    <span class="text-xs font-extrabold text-purple-300 font-mono flex items-center gap-1.5 truncate max-w-[220px]" title="${displayQueueTitle}">
-                        <i class="fa-solid fa-users text-purple-400"></i> ${displayQueueTitle}
-                    </span>
-                    <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${slaCls}">SLA: ${slaNum}%</span>
+                    <div class="flex items-center gap-2.5 min-w-0 mr-2" title="${displayQueueTitle}">
+                        <i class="fa-solid fa-users text-purple-400 shrink-0"></i>
+                        <div class="min-w-0">
+                            <span class="text-sm font-extrabold text-white block leading-tight break-words">${qLabel || ('Fila ' + q.queue_number)}</span>
+                            <span class="text-[10px] font-mono text-purple-300 block mt-0.5">${qLabel ? 'Fila ' + q.queue_number : 'Sem nome cadastrado'}</span>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded border shrink-0 whitespace-nowrap ${slaCls}">SLA: ${slaNum}%</span>
                 </div>
 
                 <!-- Métricas -->
@@ -344,11 +349,11 @@ async function loadQueuesRealtime(isSilent = false) {
         // Renderizar Tabela
         if (tableBody) {
             tableBody.innerHTML = queues.map(q => {
-                const qStr = q.queue_name || q.queue_number;
-                const displayQueueTitle = qStr.includes(String(q.queue_number)) ? (qStr.toLowerCase().startsWith('fila') ? qStr : `Fila ${qStr}`) : `Fila ${q.queue_number} - ${qStr}`;
+                const qLabel = qEsc(q.queue_label);
+                const displayQueueTitle = qLabel ? `${qLabel} (Fila ${q.queue_number})` : `Fila ${q.queue_number}`;
                 return `
                 <tr class="queue-item-card hover:bg-slate-800/40 transition">
-                    <td class="p-3 font-bold text-white">${displayQueueTitle}</td>
+                    <td class="p-3 font-bold text-white">${qLabel || ('Fila ' + q.queue_number)}${qLabel ? `<span class="block text-[10px] font-mono font-normal text-purple-300">Fila ${q.queue_number}</span>` : ''}</td>
                     <td class="p-3 text-center"><span class="px-2.5 py-0.5 rounded text-[10px] font-bold ${q.callers_count > 0 ? 'bg-rose-500/20 text-rose-300 animate-pulse' : 'bg-slate-800 text-slate-400'}">${q.callers_count}</span></td>
                     <td class="p-3 text-center font-mono text-emerald-400">${q.answered_count}</td>
                     <td class="p-3 text-center font-mono text-rose-400">${q.abandoned_count}</td>
@@ -357,6 +362,8 @@ async function loadQueuesRealtime(isSilent = false) {
                 </tr>
             `}).join('');
         }
+
+        filterQueuesDisplay();   // mantém o filtro digitado depois de cada atualização
 
         // Mostrar view atual
         if (_queueViewMode === 'cards') {
