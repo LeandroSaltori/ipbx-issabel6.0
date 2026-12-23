@@ -145,6 +145,13 @@ function aiResolveTarget($v, $cdr, $comoRamal = false) {
     return ['alvos' => $al, 'texto' => '"' . $v . '" = ' . implode(', ', array_slice($tx, 0, 6)) . (count($tx) > 6 ? ' e mais ' . (count($tx) - 6) : ''), 'aviso' => count($r) > 1 ? 'O nome combina com ' . count($r) . ' cadastros; a busca incluiu todos. Diga quais foram.' : ''];
 }
 
+/** "216 (Triagem)" -> "ramal 216 (Triagem)" / "fila 5001 (...)"; telefone fica como está. */
+function aiQuem($t, $cdr) {
+    foreach (aiDirectory($cdr) as $r) if ($r[0] !== 'contato' && preg_match('/^' . preg_quote($r[1], '/') . '\b/', $t)) return $r[0] . ' ' . $t;
+    return $t;
+}
+function aiDur($s) { $s = (int)$s; return $s < 60 ? $s . 's' : floor($s / 60) . 'min' . ($s % 60 ? ' ' . ($s % 60) . 's' : ''); }
+
 /** Final do telefone para comparar: ignora 55, DDD, zero e o 9 a mais (compara os 8 últimos). */
 function aiPhoneLike($n) { $n = preg_replace('/\D/', '', (string)$n); return '%' . (strlen($n) > 8 ? substr($n, -8) : $n); }
 
@@ -176,7 +183,7 @@ function aiCallRows(array $lst, $cdr) {
     $rows = [];
     foreach ($lst as $r) {
         $tem = recordingHasAudio($r['recordingfile'], $r['calldate'], $r['uniqueid']);
-        $x = ['data' => date('d/m/Y H:i:s', strtotime($r['calldate'])), 'origem' => $lab($r['src']), 'destino' => $lab($r['dst']), 'status' => $stPt[$r['disposition']] ?? $r['disposition'], 'duracao_seg' => (int)$r['billsec'], 'duracao' => floor($r['billsec'] / 60) . 'min ' . ($r['billsec'] % 60) . 's'];
+        $x = ['data' => date('d/m/Y H:i:s', strtotime($r['calldate'])), 'origem' => $lab($r['src']), 'destino' => $lab($r['dst']), 'status' => $stPt[$r['disposition']] ?? $r['disposition'], 'duracao_seg' => (int)$r['billsec'], 'duracao' => aiDur($r['billsec'])];
         // Ligação que entrou pela fila/grupo: mostra qual ramal atendeu
         if ($r['disposition'] === 'ANSWERED' && preg_match('#/(\d{2,6})[-@]#', (string)$r['dstchannel'], $m) && $m[1] !== (string)$r['dst'] && isset($en[$m[1]])) $x['atendida_por'] = $lab($m[1]);
         $x += ['uniqueid' => $r['uniqueid'], 'tem_gravacao' => $tem];
@@ -329,10 +336,17 @@ function aiSearchCalls($cdr, $a) {
         $r = $busca(['ini' => $d1, 'fim' => $d2, 'h1' => $semH ? '' : ($ponto ? $hm(-$f) : $h1), 'h2' => $semH ? '' : ($ponto ? $hm($f) : $h2), 'sem' => $semH ? [] : [$q[0]], 'perto' => $ref, 'lim' => 3]);
         $nv = []; foreach ($r['l'] as $x) if (!isset($vistos[$x['uniqueid']])) { $vistos[$x['uniqueid']] = true; $nv[] = $x; }
         if (!$nv) continue;
-        $rows = aiCallRows($nv, $cdr); $um = count($rows) === 1;
-        $fr = 'Achei ' . $desc([$q[0]]) . ', mas ' . (isset($exTx[$q[0]]) ? 'nenhuma ' : 'não ') . $q[1] . '.';
-        if ($semH && $ponto) $fr .= ($um ? ' Foi' : ' A mais próxima foi') . ' às ' . substr($rows[0]['data'], 11) . '.';
-        elseif ($q[0][0] === 't' && $q[0] !== 'tipo' && $um) $fr .= ($h1 !== '' ? ' Às ' . substr($rows[0]['data'], 11) . ' quem aparece é ' : ' Foi ') . $rows[0]['origem'] . ' ligando para ' . $rows[0]['destino'] . (isset($rows[0]['atendida_por']) ? ', atendida por ' . $rows[0]['atendida_por'] : '') . '.';
+        $rows = aiCallRows($nv, $cdr); $um = count($rows) === 1; $qt = max(count($rows), $r['tot']);
+        // Começa sempre pelo que ACHOU; a diferença vem depois, em uma frase só ("não achei... mas achei..." confunde)
+        $x = $rows[0]; $quem = $art(aiQuem($x['origem'], $cdr), 'de') . ' para ' . $art(aiQuem($x['destino'], $cdr), 'entre') . (isset($x['atendida_por']) ? ' (atendida por ' . $x['atendida_por'] . ')' : '');
+        $dd1 = substr($x['data'], 0, 10); $hh1 = substr($x['data'], 11); $alvo = $q[0][0] === 't' && $q[0] !== 'tipo';
+        if ($alvo && count($T) > 1) $fr = $um ? "Achei esta ligação, no dia $dd1 às $hh1. Só um detalhe: ela foi $quem, e não " . $q[1] . '.' : 'Achei ' . $qt . ' ligações ' . preg_replace('/^ligação /u', '', $desc([$q[0]])) . '. Só um detalhe: nenhuma foi ' . $q[1] . '.';
+        elseif ($alvo) $fr = "Nesse horário a ligação que existe é outra: às $hh1, $quem. " . ucfirst($q[1]) . ' não há nenhuma ' . ($umDia ? 'nesse dia.' : 'nesse período.');
+        elseif ($semH) $fr = $um ? 'Achei a ' . $desc(['hora']) . ", só que foi às $hh1, e não $txH." : 'Achei ' . $qt . ' ligações ' . trim(preg_replace('/^ligação/u', '', $desc(['hora']))) . ", só que em outro horário, e não $txH." . ($ponto ? " A mais próxima foi às $hh1." : '');
+        else {
+            $dif = $q[0] !== 'st' ? ($um ? 'ela não é ' : 'nenhuma é ') . $q[1] : ($st === 'ANSWERED' ? ($um ? 'ela não foi atendida' : 'nenhuma foi atendida') : (in_array($st, ['PERDIDAS', 'NO ANSWER'], true) ? ($um ? 'ela foi atendida' : 'todas foram atendidas') : ($um ? 'ela não ficou ' : 'nenhuma ficou ') . $q[1]));
+            $fr = ($um ? 'Achei a ' . $desc([$q[0]]) : 'Achei ' . $qt . ' ligações ' . trim(preg_replace('/^ligação/u', '', $desc([$q[0]])))) . ', só que ' . $dif . '.';
+        }
         $grupos[] = ['frase' => $fr, 'nao_bateu' => $q[1], 'ligacoes' => $rows];
         // mesmo dia e hora, com um dos dois ramais: quase sempre é ELA. Não polui com mais nada
         if ($ponto && $umDia && count($T) > 1 && $q[0][0] === 't' && $q[0] !== 'tipo') { $prov[] = array_pop($grupos); continue; }
@@ -346,10 +360,10 @@ function aiSearchCalls($cdr, $a) {
     if (!$grupos && count($T) > 1) foreach ($T as $k => $t) {
         $sem = array_keys(array_filter($exTx)); foreach ($T as $z => $_) if ($z !== $k) $sem[] = "t$z";
         $r = $busca(['ini' => $d1, 'fim' => $d2, 'sem' => $sem, 'perto' => $ref, 'lim' => 2]);
-        if ($r['l']) $grupos[] = ['frase' => ucfirst($art($nmT[$k], 'de')) . ' achei outras ligações no período, mas nenhuma como você pediu.', 'nao_bateu' => 'os demais filtros', 'ligacoes' => aiCallRows($r['l'], $cdr)];
+        if ($r['l']) $grupos[] = ['frase' => ucfirst($art($nmT[$k], 'de')) . ' achei estas ligações no período, só que diferentes do que você pediu.', 'nao_bateu' => 'os demais filtros', 'ligacoes' => aiCallRows($r['l'], $cdr)];
     }
-    if ($grupos) return $base + ['resultado' => 'parcial', 'total_encontrado' => 0, 'nao_existe' => 'Não achei ' . $desc([]) . '.', 'achados' => $grupos,
-        'instrucao' => 'Nem todas as informações pedidas batem. Responda assim: 1) a frase de nao_existe; 2) para cada item de achados, a sua "frase" (pode ajustar a escrita, sem mudar os dados) seguida da tabela só com as ligacoes daquele item. Não junte os itens, não mostre outras ligações e não faça outra busca.'];
+    if ($grupos) return $base + ['resultado' => 'parcial', 'total_encontrado' => 0, 'achados' => $grupos,
+        'instrucao' => 'Achou, mas uma informação do pedido é diferente. Para cada item de achados escreva a "frase" exatamente como está, seguida da tabela só com as ligacoes daquele item. NÃO comece com "não achei" nem repita o pedido. Não junte os itens, não mostre outras ligações e não faça outra busca.'];
     // 4) nada no dia: conta em que outros dias houve, sem misturar as listas
     $o = $base + ['resultado' => 'nada', 'total_encontrado' => 0, 'ligacoes' => []]; $dias = [];
     if ($T) {

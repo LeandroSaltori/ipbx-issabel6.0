@@ -1476,6 +1476,7 @@ if [ -f "$REPO_DIR/scripts/auto_dominio.sh" ]; then
     chmod +x /usr/local/bin/ipbx-ssl
     log_success "Comando de configuração de Domínio e SSL disponível: ipbx-ssl"
 fi
+[ -f "$REPO_DIR/scripts/ipbx-ssl-renovar.sh" ] && bash "$REPO_DIR/scripts/ipbx-ssl-renovar.sh" --install || true
 
 # ==============================================================================
 # CONFIGURAÇÃO DE LOGROTATE & OTIMIZAÇÃO DE DISCO

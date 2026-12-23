@@ -3540,12 +3540,13 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
 .ai-card{background:#1c1b2f;border:1px solid #475569;border-radius:10px;padding:7px 10px;font-size:12px}
 .ai-card>div{display:flex;flex-wrap:wrap;gap:2px 8px;padding:2px 0}
 .ai-card>div>b{color:#94a3b8;font-weight:600;min-width:78px}
+.ai-card>.ai-rec-player{display:block}
 .ai-card>div>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .ai-rec{display:inline-flex;gap:6px;flex-wrap:wrap}
 .ai-rec button,.ai-msg .ai-rec a{display:inline-block;border:0;border-radius:8px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;overflow:visible;width:auto;color:#fff;background:#6366f1;text-decoration:none}
 .ai-msg .ai-rec a{background:#334155}
 .ai-rec-player{margin-top:6px;color:#fda4af;font-size:12px}
-.ai-rec-player audio{width:100%;min-width:230px;height:38px;display:block}
+.ai-rec-player audio{width:100%;min-width:0;height:38px;display:block}
 .ai-chip{display:inline-block;margin:3px 4px 0 0;padding:5px 10px;border-radius:999px;border:1px solid #6366f1;background:transparent;color:#c7d2fe;font-size:11px;cursor:pointer;white-space:nowrap;flex-shrink:0;width:auto;overflow:visible}
 .ai-chip:hover{background:#6366f1;color:#fff}
 #ai-chat-form{display:flex;align-items:flex-end;gap:8px;padding:10px;background:#1c1b2f;border-top:1px solid #334155}
@@ -3659,12 +3660,12 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
     body = dlg.querySelector('#ai-chat-body');
     body.addEventListener('click', function(e){
       var b = e.target.closest ? e.target.closest('.ai-rec-play') : null; if (!b) return;
-      var box = b.parentNode, p = box.nextElementSibling;
-      if (p && p.classList.contains('ai-rec-player')) { var au = p.querySelector('audio'); if (au) au.pause(); p.remove(); b.textContent = '▶ Ouvir'; return; }
+      var box = b.parentNode, card = b.closest('.ai-card'), p = b._player;
+      if (p) { b._player = null; var au = p.querySelector('audio'); if (au) au.pause(); p.remove(); b.textContent = '▶ Ouvir'; return; }
       p = document.createElement('div'); p.className = 'ai-rec-player';
       var a = document.createElement('audio'); a.controls = true; a.setAttribute('controlsList', 'nodownload'); a.setAttribute('data-nodl', '1');
       a.onerror = function(){ p.textContent = 'Não foi possível tocar: esta chamada não tem áudio gravado na central.'; };
-      a.src = b.getAttribute('data-src'); p.appendChild(a); box.parentNode.insertBefore(p, box.nextSibling);
+      a.src = b.getAttribute('data-src'); p.appendChild(a); b._player = p; if (card) card.appendChild(p); else box.parentNode.insertBefore(p, box.nextSibling);
       b.textContent = '✕ Fechar'; a.play().catch(function(){});
     });
     dlg.querySelector('#ai-chat-x').onclick = function(){ dlg.close(); };

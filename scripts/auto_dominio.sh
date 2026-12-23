@@ -38,6 +38,8 @@ echo -e "\n${BLUE}════════════════════�
 echo -e "${WHITE}   CONFIGURAÇÃO DE DOMÍNIO E CERTIFICADO SSL (LET'S ENCRYPT)          ${NC}"
 echo -e "${BLUE}══════════════════════════════════════════════════════════════════════${NC}\n"
 
+case "${1:-}" in --status|--testar) exec ipbx-ssl-renovar "$1" ;; esac
+
 # 1. Obter informações de Domínio e E-mail
 DOMINIO="$1"
 EMAIL="$2"
@@ -136,10 +138,13 @@ if certbot --apache -d "$DOMINIO" --non-interactive --agree-tos --email "$EMAIL"
     fi
 
     # 7. Configuração de Renovação Automática (Crontab / Systemd)
-    if ! crontab -l 2>/dev/null | grep -q "certbot renew"; then
-        log_info "Agendando renovação automática diária do certificado no crontab..."
-        (crontab -l 2>/dev/null; echo "0 3 * * * certbot renew --quiet --post-hook 'systemctl reload httpd; cp -f /etc/letsencrypt/live/$DOMINIO/privkey.pem /etc/asterisk/keys/webrtc.key 2>/dev/null; cp -f /etc/letsencrypt/live/$DOMINIO/fullchain.pem /etc/asterisk/keys/webrtc.crt 2>/dev/null; cat /etc/letsencrypt/live/$DOMINIO/privkey.pem /etc/letsencrypt/live/$DOMINIO/fullchain.pem > /etc/asterisk/keys/webrtc.pem 2>/dev/null; chown -R asterisk:asterisk /etc/asterisk/keys 2>/dev/null; chmod 600 /etc/asterisk/keys/* 2>/dev/null; asterisk -rx \"http reload\" 2>/dev/null'") | crontab -
-        log_success "Renovação automática configurada."
+    # Rotina propria: renova 2x por dia, confere se entrou no ar, atualiza o Webphone e avisa no Telegram se falhar
+    SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd)"
+    if [ -f "$SELF_DIR/ipbx-ssl-renovar.sh" ]; then bash "$SELF_DIR/ipbx-ssl-renovar.sh" --install
+    elif command -v ipbx-ssl-renovar >/dev/null 2>&1; then ipbx-ssl-renovar --install
+    else
+        T="$(mktemp)"; curl -fsSL https://raw.githubusercontent.com/LeandroSaltori/ipbx-issabel6.0/main/scripts/ipbx-ssl-renovar.sh -o "$T" && bash "$T" --install || log_warn "Não consegui ligar a renovação automática; rode a atualização do painel."
+        rm -f "$T"
     fi
 
     echo -e "\n${GREEN}══════════════════════════════════════════════════════════════════════${NC}"

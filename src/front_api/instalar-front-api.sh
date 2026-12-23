@@ -498,6 +498,11 @@ AU_SRC="$(cd "$SOURCE_DIR/../.." 2>/dev/null && pwd)/scripts/ipbx-autoupdate.sh"
 if [ -f "$AU_SRC" ]; then
   bash "$AU_SRC" --install 2>/dev/null || echo " [!] Não consegui ativar a atualização automática agora; rode: bash $AU_SRC --install"
 fi
+# Renovação automática do SSL (Let's Encrypt), com aviso no Telegram se falhar; servidor sem SSL não é afetado
+SSL_SRC="$(cd "$SOURCE_DIR/../.." 2>/dev/null && pwd)/scripts/ipbx-ssl-renovar.sh"
+if [ -f "$SSL_SRC" ]; then
+  bash "$SSL_SRC" --install 2>/dev/null || echo " [!] Não consegui ligar a renovação do SSL agora; rode: bash $SSL_SRC --install"
+fi
 echo ""
 echo " Pasta de produção: $DEST_DIR"
 echo " Backup original mantido: $BACKUP_OLD"

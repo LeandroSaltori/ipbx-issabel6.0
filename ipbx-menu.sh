@@ -1376,6 +1376,12 @@ update_ssl() {
     if [ -f "$REPO_DIR/scripts/auto_dominio.sh" ]; then
         /bin/cp -f "$REPO_DIR/scripts/auto_dominio.sh" /usr/local/bin/ipbx-ssl
         chmod +x /usr/local/bin/ipbx-ssl
+        if [ -f "$REPO_DIR/scripts/ipbx-ssl-renovar.sh" ]; then   # renovacao automatica + situacao atual antes de perguntar o dominio
+            bash "$REPO_DIR/scripts/ipbx-ssl-renovar.sh" --install
+            bash "$REPO_DIR/scripts/ipbx-ssl-renovar.sh" --status
+            local R=""; read -rp "Configurar/trocar o domínio agora? (s/N): " R < /dev/tty
+            case "$R" in s|S|sim|SIM) ;; *) return 0 ;; esac
+        fi
         bash "$REPO_DIR/scripts/auto_dominio.sh"
     else
         log_error "Script scripts/auto_dominio.sh não encontrado no repositório."

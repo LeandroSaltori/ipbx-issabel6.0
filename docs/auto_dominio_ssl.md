@@ -145,3 +145,17 @@ certbot renew --dry-run
   iptables -I INPUT -p tcp --dport 443 -j ACCEPT
   service iptables save 2>/dev/null || true
   ```
+
+---
+
+## 🔁 Renovação automática
+
+Ligada sozinha pelos 3 comandos de atualização (e pela opção `[26]` do `ipbx-update`). Roda 2x por dia por `/etc/cron.d/ipbx-ssl`, confere se o certificado novo entrou no ar, atualiza o Webphone e avisa no Telegram (1x por dia) quando faltam 20 dias ou menos e a renovação está falhando.
+
+```bash
+ipbx-ssl-renovar --status     # domínio, validade e se a renovação está ligada
+ipbx-ssl-renovar --testar     # simula a renovação de verdade, sem trocar o certificado
+ipbx-ssl-renovar --uninstall  # desliga (rollback); --install liga de novo
+```
+
+Causas comuns de falha: porta 80 fechada ou sem redirecionamento, DNS apontando para outro IP, firewall bloqueando outros países (a validação do Let's Encrypt vem de fora do Brasil).
