@@ -158,4 +158,6 @@ ipbx-ssl-renovar --testar     # simula a renovação de verdade, sem trocar o ce
 ipbx-ssl-renovar --uninstall  # desliga (rollback); --install liga de novo
 ```
 
-Causas comuns de falha: porta 80 fechada ou sem redirecionamento, DNS apontando para outro IP, firewall bloqueando outros países (a validação do Let's Encrypt vem de fora do Brasil).
+**Filtro de países (GeoIP):** a validação do Let's Encrypt vem de fora do Brasil e era barrada pelo filtro. Quando faltam 30 dias ou menos, a rotina abre só a porta 80, só durante a renovação (cerca de 1 minuto), e fecha em seguida, mesmo se der erro. O filtro continua ligado. Para desligar esse comportamento: `SSL_ABRE_80=0` em `/etc/ipbx/ssl.conf`.
+
+Causas comuns de falha que sobram: porta 80 sem redirecionamento no roteador do cliente, bloqueio no firewall da hospedagem, DNS apontando para outro IP.

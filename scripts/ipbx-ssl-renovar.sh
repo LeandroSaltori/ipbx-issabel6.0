@@ -8,7 +8,10 @@
 #   2. confere se o site JA esta usando o certificado novo; se nao, recarrega o Apache;
 #   3. copia o certificado novo para o Webphone (WebRTC), quando o servidor usa;
 #   4. se faltar pouco para vencer e a renovacao nao funcionar, avisa no Telegram com o motivo (no maximo 1x por dia).
-# Nao cria nem troca dominio, nao mexe em firewall. Servidor sem Let's Encrypt: nao faz nada.
+# Porta 80: o Let's Encrypt valida de fora do Brasil e o filtro de paises do firewall o barrava. So quando esta na hora de
+# renovar (30 dias ou menos), a porta 80 e aberta por cerca de 1 minuto e fechada em seguida, mesmo se der erro. Nenhuma outra
+# regra e tocada. Para desligar isso: SSL_ABRE_80=0 em /etc/ipbx/ssl.conf
+# Nao cria nem troca dominio. Servidor sem Let's Encrypt: nao faz nada.
 #
 #   ipbx-ssl-renovar             renova/confere (usado pelo cron)
 #   ipbx-ssl-renovar --status    mostra dominio, validade e se a renovacao automatica esta ligada (so leitura)
@@ -19,6 +22,9 @@ PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/usr/bin:/bin:/snap/b
 LE="${SSL_LE_DIR:-/etc/letsencrypt}"; KEYS="${SSL_KEYS_DIR:-/etc/asterisk/keys}"; HTTPD="${SSL_HTTPD_DIR:-/etc/httpd}"
 STATE="${SSL_STATE:-/var/lib/ipbx-ssl}"; LOG="${SSL_LOG:-/var/log/ipbx-ssl.log}"; CRON="${SSL_CRON:-/etc/cron.d/ipbx-ssl}"
 BIN="${SSL_BIN:-/usr/local/bin/ipbx-ssl-renovar}"; ALERTA_DIAS="${SSL_ALERTA_DIAS:-20}"
+
+SSL_ABRE_80="${SSL_ABRE_80:-1}"; RENOVA_DIAS=30; MARCA="ipbx-ssl-temporaria"
+[ -r /etc/ipbx/ssl.conf ] && . /etc/ipbx/ssl.conf 2>/dev/null
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG" 2>/dev/null; [ -t 1 ] && echo "$*"; return 0; }
 dominios() { local d; for d in "$LE"/live/*/; do [ -s "${d}fullchain.pem" ] && basename "$d"; done; }
@@ -55,11 +61,30 @@ webphone() {   # mantem o certificado do Webphone igual ao do dominio que ele ja
   chown asterisk:asterisk "$KEYS"/webrtc.* 2>/dev/null; chmod 600 "$KEYS"/webrtc.* 2>/dev/null
   asterisk -rx "module reload http" >/dev/null 2>&1; log "Webphone: certificado novo de $alvo aplicado."
 }
+# --- porta 80 aberta so durante a validacao (iptables e ip6tables), sempre com a nossa marca
+fecha80() {   # remove todas as nossas regras, inclusive sobra de uma execucao interrompida
+  local t i; for t in iptables ip6tables; do
+    command -v "$t" >/dev/null 2>&1 || continue
+    for i in 1 2 3 4 5; do "$t" -w 5 -D INPUT -p tcp --dport 80 -m comment --comment "$MARCA" -j ACCEPT 2>/dev/null || break; done
+  done; return 0
+}
+abre80() {
+  [ "$SSL_ABRE_80" = "1" ] || return 0
+  trap fecha80 EXIT; trap 'fecha80; exit 130' INT TERM HUP
+  local t; for t in iptables ip6tables; do command -v "$t" >/dev/null 2>&1 && "$t" -w 5 -I INPUT 1 -p tcp --dport 80 -m comment --comment "$MARCA" -j ACCEPT 2>/dev/null; done
+  return 0
+}
+certbot_ja() {   # sem a espera aleatoria de ate 8 min do certbot (a porta ficaria aberta a toa) e com tempo maximo
+  local x=""; certbot --help renew 2>/dev/null | grep -q -- '--no-random-sleep-on-renew' && x="--no-random-sleep-on-renew"
+  timeout "${SSL_TEMPO_MAX:-300}" certbot renew --non-interactive $x "$@" 2>&1
+}
+na_hora() { local d; for d in $(dominios); do [ "$(dias "$LE/live/$d/fullchain.pem")" -le "$RENOVA_DIAS" ] && return 0; done; return 1; }
+
 motivo() {   # traduz o erro do certbot
   case "$1" in
     *"Another instance"*) echo "outra renovacao estava em andamento" ;;
     *NXDOMAIN*|*"no valid A"*|*"DNS problem"*) echo "o dominio nao aponta para lugar nenhum (confira o DNS)" ;;
-    *imeout*|*"onnection refused"*|*"Error getting validation data"*) echo "o Let's Encrypt nao conseguiu entrar pela porta 80. Confira se a porta 80 esta liberada e redirecionada para a central, e se o firewall nao bloqueia outros paises (a validacao vem de fora do Brasil)" ;;
+    *imeout*|*"onnection refused"*|*"Error getting validation data"*) echo "o Let's Encrypt nao conseguiu entrar pela porta 80. O firewall da central ja abre essa porta sozinho durante a renovacao; entao o bloqueio deve estar FORA dela: roteador do cliente (redirecionar a porta 80 para a central) ou firewall da hospedagem (liberar TCP 80 para qualquer origem)" ;;
     *unauthorized*|*"Invalid response"*) echo "o dominio respondeu, mas nao foi esta central (confira se o DNS e a porta 80 apontam para ela)" ;;
     *"too many"*|*rateLimited*) echo "limite de tentativas do Let's Encrypt; ele libera sozinho em algumas horas" ;;
     sem-config) echo "o certbot nao tem configuracao para renovar este dominio (rode: ipbx-ssl e informe o dominio de novo)" ;;
@@ -77,7 +102,8 @@ avisa() {   # 1x por dia por dominio
 renovar() {
   local ds d n saida rc=0 p; ds="$(dominios)"; [ -n "$ds" ] || return 0
   mkdir -p "$STATE"; exec 9>"$STATE/lock"; flock -n 9 || return 0
-  if command -v certbot >/dev/null 2>&1; then saida="$(certbot renew --non-interactive 2>&1)"; rc=$?; else saida="sem-certbot"; rc=127; fi
+  fecha80
+  if command -v certbot >/dev/null 2>&1; then na_hora && abre80; saida="$(certbot_ja)"; rc=$?; fecha80; else saida="sem-certbot"; rc=127; fi
   [ "$rc" -eq 0 ] || log "certbot terminou com erro ($rc): $(motivo "$saida")"
   webphone
   for d in $ds; do
@@ -121,7 +147,9 @@ testar() {
   local s; [ -n "$(dominios)" ] || { echo "Nao ha certificado Let's Encrypt neste servidor."; return 1; }
   command -v certbot >/dev/null 2>&1 || { echo "FALHOU: $(motivo sem-certbot)."; return 1; }
   echo "Simulando a renovacao com o Let's Encrypt (nao troca o certificado, leva ate 1 minuto)..."
-  if s="$(certbot renew --dry-run --non-interactive 2>&1)"; then echo "OK: a renovacao automatica vai funcionar."; return 0; fi
+  mkdir -p "$STATE"; exec 9>"$STATE/lock"; flock -w 60 9 || { echo "Outra renovacao esta em andamento; tente em 1 minuto."; return 1; }
+  fecha80; abre80; s="$(certbot_ja --dry-run)"; local rc=$?; fecha80
+  if [ "$rc" -eq 0 ]; then echo "OK: a renovacao automatica vai funcionar."; return 0; fi
   echo "FALHOU: $(motivo "$s")."; echo "--- detalhe ---"; echo "$s" | grep -vE '^\s*$|^- -|^Saving debug' | tail -12; return 1
 }
 

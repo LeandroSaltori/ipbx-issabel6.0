@@ -120,6 +120,10 @@ log_success "VirtualHost HTTP criado e Apache reiniciado."
 
 # 5. Executar Certbot
 log_info "Solicitando certificado SSL junto ao Let's Encrypt..."
+# O Let's Encrypt valida de fora do Brasil: abre a porta 80 antes do filtro de paises so durante a emissao e fecha em seguida
+fecha80() { iptables -w 5 -D INPUT -p tcp --dport 80 -m comment --comment ipbx-ssl-temporaria -j ACCEPT 2>/dev/null || true; }
+trap fecha80 EXIT; trap 'fecha80; exit 130' INT TERM
+iptables -w 5 -I INPUT 1 -p tcp --dport 80 -m comment --comment ipbx-ssl-temporaria -j ACCEPT 2>/dev/null || true
 if certbot --apache -d "$DOMINIO" --non-interactive --agree-tos --email "$EMAIL" --no-eff-email; then
     log_success "Certificado SSL emitido com sucesso para https://$DOMINIO"
 
