@@ -3627,7 +3627,7 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
 <script>
 (function(){
   var hist = [], dlg = null, body = null, started = false, busy = false;
-  var SUG = ['Ligações de hoje do ramal 201', 'Quantas vezes o número 11999998888 ligou nos últimos 7 dias?', 'Resumo das chamadas de hoje', 'Como estão as filas agora?', 'Quais ramais estão em chamada?'];
+  var SUG = ['Última ligação do meu ramal', 'Clientes que ligaram hoje e ficaram sem retorno', 'Ligações de ontem à tarde', 'Quem mais ligou nos últimos 7 dias?', 'Resumo das chamadas de hoje', 'Como estão as filas agora?'];
   function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   function md(t){
     t = esc(t);
@@ -3681,7 +3681,7 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
   }
   function greet(){
     started = true;
-    add('bot', '<b>Olá! Sou o assistente do seu PABX.</b><br>Consulto dados reais e posso:<br>• listar ligações de um ramal ou número<br>• contar quantas vezes um número ligou<br>• resumir o período (atendidas, TMA, TME)<br>• mostrar status de ramais e filas<br>• gerar o link de uma gravação<br>• ligar/desligar desvios de chamada (com a sua confirmação)<br><span style="color:#94a3b8">Experimente:</span><br>'
+    add('bot', '<b>Olá! Sou o assistente do seu PABX.</b><br>Consulto dados reais e posso:<br>• achar uma ligação por nome, setor, ramal, cliente, número, dia ou horário (mesmo aproximado)<br>• mostrar perdidas sem retorno e quem mais liga<br>• contar quantas vezes um número ligou<br>• resumir o período (atendidas, TMA, TME)<br>• mostrar status de ramais e filas<br>• gerar o link de uma gravação<br>• ligar/desligar desvios de chamada (com a sua confirmação)<br><span style="color:#94a3b8">Experimente:</span><br>'
       + SUG.map(function(s){ return '<button type="button" class="ai-chip" data-q="'+esc(s)+'">'+esc(s)+'</button>'; }).join(''));
     body.querySelectorAll('.ai-chip').forEach(function(b){ b.onclick = function(){ send(b.getAttribute('data-q')); }; });
   }

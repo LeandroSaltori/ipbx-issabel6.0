@@ -1,0 +1,339 @@
+<?php
+/**
+ * Busca de ligações do Chat IA: entende o jeito que as pessoas pedem (nome, setor, fila, cliente, número com ou sem DDD/9,
+ * "meu ramal", hora aproximada, dia da semana, períodos do dia, perdidas, mais longa...). O que dá para ler com segurança na
+ * própria pergunta (datas e horas) não depende do modelo de IA.
+ */
+
+/** minúsculas, sem acento e sem pontuação */
+function aiNorm($t) {
+    $t = mb_strtolower((string)$t, 'UTF-8');
+    $t = strtr($t, ['á'=>'a','à'=>'a','ã'=>'a','â'=>'a','ä'=>'a','é'=>'e','ê'=>'e','è'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ö'=>'o','ú'=>'u','ü'=>'u','ç'=>'c','ñ'=>'n']);
+    return trim(preg_replace('/[^a-z0-9]+/', ' ', $t));
+}
+
+/** Data, hora e outras pistas escritas na pergunta. Só devolve o que estiver claro. */
+function aiChatWhenFromText($t, $hoje = null) {
+    $hoje = $hoje ?: date('Y-m-d'); $n = strtotime($hoje); $d = function ($x) use ($n) { return date('Y-m-d', strtotime($x, $n)); };
+    $raw = str_replace('24/7', '', (string)$t); $q = mb_strtolower(strtr($raw, ['Á'=>'á','À'=>'à','É'=>'é','Ê'=>'ê','Ú'=>'ú','Ç'=>'ç']), 'UTF-8');
+    $o = [];
+    // ---- dia
+    $sem = ['domingo' => 0, 'segunda' => 1, 'ter[çc]a' => 2, 'quarta' => 3, 'quinta' => 4, 'sexta' => 5, 's[áa]bado' => 6];
+    $mes = ['janeiro'=>1,'fevereiro'=>2,'mar[çc]o'=>3,'abril'=>4,'maio'=>5,'junho'=>6,'julho'=>7,'agosto'=>8,'setembro'=>9,'outubro'=>10,'novembro'=>11,'dezembro'=>12];
+    if (preg_match_all('#(?<![\d/])(\d{1,2}/\d{1,2}(?:/\d{2,4})?)(?![\d/])#', $q, $m)) {
+        $ds = array_values(array_unique(array_filter(array_map('aiChatDate', $m[1])))); sort($ds);
+        if (count($ds) === 1) $o['data'] = $ds[0];
+        elseif (count($ds) > 1) { $o['data'] = $ds[0]; $o['data_fim'] = end($ds); }
+    }
+    if (!$o) foreach ($mes as $re => $num) if (preg_match("/\b(\d{1,2})[ºo°]?\s+de\s+$re\b(?:\s+(?:de\s+)?(\d{4}))?/u", $q, $m)) { $x = aiChatDate($m[1] . '/' . $num . (!empty($m[2]) ? '/' . $m[2] : '')); if ($x !== '') $o['data'] = $x; break; }
+    if (!$o && preg_match('/\b(?:anteontem|antes de ontem)\b/u', $q)) $o['data'] = $d('-2 days');
+    if (!$o && preg_match('/\bontem\b/u', $q)) { $o['data'] = $d('-1 day'); if (preg_match('/\bhoje\b/u', $q)) $o['data_fim'] = $hoje; }
+    if (!$o && preg_match('/\bhoje\b/u', $q)) $o['data'] = $hoje;
+    if (!$o && preg_match('/\bh[áa]\s+(\d{1,2})\s+dias?\b|\b(\d{1,2})\s+dias?\s+atr[áa]s\b/u', $q, $m)) $o['data'] = $d('-' . (int)($m[1] !== '' ? $m[1] : $m[2]) . ' days');
+    if (!$o && preg_match('/\bsemana passada\b/u', $q) && !preg_match('/(segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo)/u', $q)) { $w = (int)date('N', $n); $o['data'] = $d('-' . ($w + 6) . ' days'); $o['data_fim'] = $d('-' . $w . ' days'); }
+    if (!$o && preg_match('/\b(?:esta|essa|nesta|nessa|dessa|desta) semana\b/u', $q)) { $o['data'] = $d('-' . ((int)date('N', $n) - 1) . ' days'); $o['data_fim'] = $hoje; }
+    if (!$o && preg_match('/\bm[êe]s passado\b/u', $q)) { $o['data'] = date('Y-m-01', strtotime('first day of last month', $n)); $o['data_fim'] = date('Y-m-t', strtotime('first day of last month', $n)); }
+    if (!$o && preg_match('/\b(?:este|esse|neste|nesse|desse|deste) m[êe]s\b/u', $q)) { $o['data'] = date('Y-m-01', $n); $o['data_fim'] = $hoje; }
+    if (!$o) foreach ($sem as $re => $w) {
+        // "segunda ligação"/"quarta fila" não é dia da semana: exige "-feira", "passada", ou "na/no/de/da" antes sem substantivo depois
+        if (preg_match("/\b(?:na|no|da|de|do|nesta|última|ultima)?\s*$re(-feira| feira)?\b(\s+passad[ao])?(?!\s+(?:liga|chamad|vez|op|fila|parte|tentativa|via))/u", $q, $m) && (!empty($m[1]) || !empty($m[2]) || in_array($w, [0, 6], true) || preg_match("/$re\s+da\s+semana passada/u", $q) || preg_match("/\b(?:na|nesta|última|ultima)\s+$re\b/u", $q))) {
+            $df = ((int)date('w', $n) - $w + 7) % 7;
+            if ($df === 0 && !empty($m[2])) $df = 7;
+            if (preg_match('/semana passada/u', $q)) { $seg = (int)date('N', $n) + 6; $df = $seg - (($w + 6) % 7); }
+            $o['data'] = $d("-$df days"); break;
+        }
+    }
+    if (!$o && preg_match('/\bdia\s+(\d{1,2})\b(?!\s*[:h\/])/u', $q, $m)) {
+        $dd = (int)$m[1];
+        for ($k = 0; $k < 3; $k++) { $base = strtotime("first day of -$k month", $n); if (checkdate((int)date('n', $base), $dd, (int)date('Y', $base))) { $x = date('Y-m-', $base) . sprintf('%02d', $dd); if ($x <= $hoje) { $o['data'] = $x; break; } } }
+    }
+    // ---- hora
+    $tarde = function ($h, $suf) { list($a, $b) = explode(':', $h); $a = (int)$a; if (preg_match('/tarde|noite/u', (string)$suf) && $a >= 1 && $a < 12) $a += 12; return sprintf('%02d:%s', $a, $b); };
+    $H = '(\d{1,2}(?::\d{2}|\s?h(?:oras?)?(?:\s?\d{2})?(?:min)?)?)'; $S = '(\s+da\s+(?:manh[ãa]|tarde|noite))?';
+    $lim = function ($s) { return aiChatTime(preg_replace('/horas?|min/u', 'h', (string)$s) . (preg_match('/[:h]/', (string)$s) ? '' : 'h')); };
+    $q2 = preg_replace('#\d{1,2}/\d{1,2}(?:/\d{2,4})?#', ' ', $q);
+    $q2 = preg_replace('/\bmeio[- ]dia( e meia)?\b/u', '12h', $q2); $q2 = preg_replace('/\bmeia[- ]noite\b/u', '0h', $q2);
+    $temH = function ($s) { return (bool)preg_match('/[:h]/', (string)$s); };
+    if (preg_match("/\b(?:entre|das|de)\s+(?:as\s+)?$H$S\s*(?:e|at[ée]|[àa]s|a)\s+(?:as\s+|[àa]s\s+)?$H$S/u", $q2, $m) && ($temH($m[1]) || $temH($m[3]) || preg_match('/^das\s.*\s[àa]s\s/u', $m[0]))) {
+        $s2 = $m[4] ?? ''; $a = $lim($m[1]); $b = $lim($m[3]);
+        if ($a !== '' && $b !== '') { $b = $tarde($b, $s2); $a = $tarde($a, ($m[2] ?? '') !== '' ? $m[2] : ($s2 !== '' && $a < $lim($m[3]) ? $s2 : '')); if ($a < $b) { $o['hora'] = $a; $o['hora_fim'] = $b; } }
+    } elseif (preg_match("/\b(?:depois|a partir|ap[óo]s)\s+(?:das?|as|[àa]s|de)?\s*$H$S/u", $q2, $m) && $lim($m[1]) !== '' && ($temH($m[1]) || preg_match('/(?:das|[àa]s)\s+\d/u', $m[0]))) { $o['hora'] = $tarde($lim($m[1]), $m[2] ?? ''); $o['hora_fim'] = '23:59'; }
+    elseif (preg_match("/\b(?:antes|at[ée])\s+(?:das?|as|[àa]s|de)\s*$H$S/u", $q2, $m) && $lim($m[1]) !== '') { $o['hora'] = '00:00'; $o['hora_fim'] = $tarde($lim($m[1]), $m[2] ?? ''); }
+    else {
+        $hs = [];
+        if (preg_match_all('/(?<![\d:.])(\d{1,2}(?::\d{2}|\s?h(?:oras?)?(?:\s?\d{2})?(?:min)?))(?![\d:a-z])(\s+da\s+(?:manh[ãa]|tarde|noite))?/u', $q2, $m, PREG_SET_ORDER)) foreach ($m as $x) $hs[] = $tarde($lim($x[1]), $x[2] ?? '');
+        elseif (preg_match('/\b(?:[àa]s|as|umas|pelas|das|l[áa] pel[ao]s)\s+(\d{1,2})(\s+da\s+(?:manh[ãa]|tarde|noite))?\b(?!\s*(?:liga|chamad|min|seg|[úu]ltim|dias?|vezes|ramais))/u', $q2, $m) && $lim($m[1]) !== '') $hs[] = $tarde($lim($m[1]), $m[2] ?? '');
+        elseif (preg_match('/\b(\d{1,2})\s+da\s+(manh[ãa]|tarde|noite)\b/u', $q2, $m) && $lim($m[1]) !== '') $hs[] = $tarde($lim($m[1]), $m[2]);
+        $hs = array_values(array_unique(array_filter($hs, function ($h) { return preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $h); })));
+        if (count($hs) === 1) {
+            $o['hora'] = $hs[0];
+            if (preg_match('/\b(por volta|aproximad\w*|mais ou menos|umas|uns|cerca|perto|quase|l[áa] pel[ao]s|pelas|entorno|em torno|acho|n[ãa]o lembro|por a[íi]|\+\/?-)\b/u', $q2)) $o['aprox'] = 1;
+        } elseif (!$hs) {
+            if (preg_match('/\b(?:de|pela|na|da|nesta|hoje|ontem)\s+manh[ãa]\b/u', $q2)) { $o['hora'] = '05:00'; $o['hora_fim'] = '11:59'; }
+            elseif (preg_match('/\b(?:de|[àa]|pela|na|da|hoje|ontem)\s+tarde\b/u', $q2)) { $o['hora'] = '12:00'; $o['hora_fim'] = '17:59'; }
+            elseif (preg_match('/\b(?:de|[àa]|pela|na|da|hoje|ontem)\s+noite\b/u', $q2)) { $o['hora'] = '18:00'; $o['hora_fim'] = '23:59'; }
+        }
+    }
+    // ---- outras pistas
+    if (preg_match('/\b(meu ramal|minhas? (?:[úu]ltim[ao]s? )?(?:liga|chamad)|eu liguei|que liguei|liguei|eu atendi|que atendi|me ligou|me ligaram|ligou (?:para|pra) mim|ligaram (?:para|pra) mim)/u', $q)) $o['meu'] = 1;
+    if (preg_match('/\b[úu]ltima (?:liga|chamad)/u', $q)) $o['ultima'] = 1;
+    if (preg_match('/\binterna|ramal a ramal|entre ramais/u', $q)) $o['tipo'] = 'internas';
+    elseif (preg_match('/\bexterna/u', $q)) $o['tipo'] = 'externas';
+    return $o;
+}
+
+/** Tudo que tem nome na central: ramais, filas, grupos e contatos. [tipo, numero, nome] */
+function aiDirectory($cdr) {
+    static $dir = null;
+    if ($dir !== null) return $dir;
+    global $db; $dir = [];
+    foreach (getExtensionsMap() as $k => $v) $dir[] = ['ramal', (string)$k, trim(preg_replace('/^\s*' . preg_quote((string)$k, '/') . '\s*[-:]?\s*/', '', (string)$v))];
+    foreach (getQueuesMap() as $k => $v) $dir[] = ['fila', (string)$k, (string)$v];
+    try { $a = getAsteriskPdoConnection('asterisk'); if ($a) foreach ($a->query("SELECT grpnum, description FROM ringgroups") as $r) $dir[] = ['grupo', (string)$r['grpnum'], (string)$r['description']]; } catch (Throwable $e) {}
+    try { foreach ($db->query("SELECT name, phone, company FROM crm_contacts") as $r) { $p = preg_replace('/\D/', '', (string)$r['phone']); if (strlen($p) >= 8) $dir[] = ['contato', $p, trim($r['name'] . ($r['company'] !== '' && $r['company'] !== null ? ' - ' . $r['company'] : ''))]; } } catch (Throwable $e) {}
+    return $dir;
+}
+
+/** Palavra digitada errado? (troca de letras: "traigem" = "triagem"; uma letra a mais/menos) */
+function aiSimilar($a, $b) {
+    if (strlen($a) < 4 || strlen($b) < 4 || $a[0] !== $b[0]) return false;
+    if (levenshtein($a, $b) <= (strlen($a) >= 8 ? 2 : 1)) return true;
+    $x = str_split($a); $y = str_split($b); sort($x); sort($y);
+    return strlen($a) >= 5 && $x === $y;
+}
+
+/** Nome livre (pessoa, setor, fila, grupo, cliente, empresa) -> lista de [tipo, numero, nome]. */
+function aiResolveName($txt, $cdr) {
+    $stop = ['ramal','ramais','setor','fila','grupo','departamento','cliente','empresa','do','da','de','dos','das','o','a','os','as','no','na','com','numero','sr','sra','senhor','senhora','e'];
+    $tk = array_values(array_diff(array_filter(explode(' ', aiNorm($txt))), $stop));
+    if (!$tk) return [];
+    $ex = []; $part = []; $fz = [];
+    foreach (aiDirectory($cdr) as $r) {
+        $n = aiNorm($r[2]); if ($n === '') continue; $w = explode(' ', $n);
+        $e = $p = $f = true;
+        foreach ($tk as $t) {
+            if (!in_array($t, $w, true)) $e = false;
+            $pp = false; $ff = false;
+            foreach ($w as $x) { if (strlen($t) >= 3 && strpos($x, $t) === 0) $pp = true; if (aiSimilar($t, $x)) $ff = true; }
+            if (!$pp && !in_array($t, $w, true)) $p = false;
+            if (!$ff && !$pp && !in_array($t, $w, true)) $f = false;
+        }
+        if ($e) $ex[] = $r; elseif ($p) $part[] = $r; elseif ($f) $fz[] = $r;
+    }
+    return array_slice($ex ?: ($part ?: $fz), 0, 25);
+}
+
+/** Traduz o que veio no filtro (ramal, número ou nome) em alvos de busca. Retorna ['alvos'=>[[tipo,num]], 'texto'=>, 'aviso'=>] */
+function aiResolveTarget($v, $cdr, $comoRamal = false) {
+    $v = trim((string)$v); if ($v === '') return null;
+    $dir = aiDirectory($cdr); $nome = [];
+    foreach ($dir as $r) if ($r[0] !== 'contato') $nome[$r[1]] = [$r[0], $r[2]];
+    if (preg_match('/^(?:ramal|fila|grupo|setor|n[úu]mero)?\s*(\d{2,6})(?:\s*[-(].*)?$/iu', $v, $m)) $dg = $m[1];
+    else $dg = preg_match('/[a-zà-ú]/iu', $v) ? '' : preg_replace('/\D/', '', $v);
+    if ($dg !== '') {
+        if (isset($nome[$dg])) return ['alvos' => [[$nome[$dg][0], $dg]], 'texto' => $nome[$dg][0] . ' ' . $dg . ($nome[$dg][1] !== '' ? ' (' . $nome[$dg][1] . ')' : ''), 'aviso' => ''];
+        if (strlen($dg) >= 7 || !$comoRamal) return ['alvos' => [['numero', $dg]], 'texto' => 'número ' . $dg, 'aviso' => ''];
+        $par = [];
+        foreach ($nome as $k => $x) if (levenshtein((string)$k, $dg) === 1) $par[] = $k . ($x[1] !== '' ? ' (' . $x[1] . ')' : '');
+        $semDir = !array_filter($nome, function ($x) { return $x[0] === 'ramal'; });
+        return ['alvos' => [['ramal', $dg]], 'texto' => 'ramal ' . $dg, 'aviso' => $semDir ? '' : "Não há ramal $dg cadastrado no painel." . ($par ? ' Parecidos: ' . implode(', ', array_slice($par, 0, 4)) . '. Diga isso ao usuário e pergunte se era um deles.' : '')];
+    }
+    $r = aiResolveName($v, $cdr);
+    if (!$r) return ['alvos' => [], 'texto' => '"' . $v . '"', 'aviso' => "Não encontrei \"$v\" entre os ramais, setores, filas e contatos. Diga isso e peça o número do ramal ou do telefone."];
+    $al = []; $tx = [];
+    foreach ($r as $x) { $al[] = [$x[0], $x[1]]; $tx[] = $x[0] . ' ' . $x[1] . ' (' . $x[2] . ')'; }
+    return ['alvos' => $al, 'texto' => '"' . $v . '" = ' . implode(', ', array_slice($tx, 0, 6)) . (count($tx) > 6 ? ' e mais ' . (count($tx) - 6) : ''), 'aviso' => count($r) > 1 ? 'O nome combina com ' . count($r) . ' cadastros; a busca incluiu todos. Diga quais foram.' : ''];
+}
+
+/** Final do telefone para comparar: ignora 55, DDD, zero e o 9 a mais (compara os 8 últimos). */
+function aiPhoneLike($n) { $n = preg_replace('/\D/', '', (string)$n); return '%' . (strlen($n) > 8 ? substr($n, -8) : $n); }
+
+/** Condição SQL de um conjunto de alvos. $dir: '' qualquer lado, 'rec' recebidas pelo alvo, 'fei' feitas pelo alvo. */
+function aiTargetCond(array $alvos, $k, $dir, &$p) {
+    if (!$alvos) return '1=0';
+    $c = [];
+    foreach (array_values($alvos) as $i => $a) {
+        $x = ":t{$k}_{$i}";
+        if ($a[0] === 'numero' || $a[0] === 'contato') {
+            // telefone do cliente: "recebidas" do cliente = quem ligou foi ele
+            $l = aiPhoneLike($a[1]);
+            if ($dir !== 'fei') { $c[] = "src LIKE {$x}a"; $p["{$x}a"] = $l; }
+            if ($dir !== 'rec') { $c[] = "dst LIKE {$x}b"; $p["{$x}b"] = $l; }
+        } else {
+            if ($dir !== 'fei') { $c[] = "dst = {$x}a OR dstchannel LIKE {$x}b OR dstchannel LIKE {$x}c"; $p["{$x}a"] = $a[1]; $p["{$x}b"] = '%/' . $a[1] . '-%'; $p["{$x}c"] = '%/' . $a[1] . '@%'; }
+            if ($dir !== 'rec') { $c[] = "src = {$x}d OR channel LIKE {$x}e"; $p["{$x}d"] = $a[1]; $p["{$x}e"] = '%/' . $a[1] . '-%'; }
+        }
+    }
+    return '(' . implode(' OR ', $c) . ')';
+}
+
+function aiCallRows(array $lst, $cdr) {
+    $nm = [];
+    foreach (aiDirectory($cdr) as $r) { if ($r[0] === 'contato') $nm['c' . substr($r[1], -8)] = $r[2]; elseif (!isset($nm['r' . $r[1]])) $nm['r' . $r[1]] = $r[2]; }
+    $lab = function ($n) use ($nm) { $n = (string)$n; $x = $nm['r' . $n] ?? (strlen($n) >= 8 ? ($nm['c' . substr($n, -8)] ?? '') : ''); return $n . ($x !== '' ? " ($x)" : ''); };
+    $en = []; foreach (getExtensionsMap() as $k => $v) $en[(string)$k] = true;
+    $stPt = ['ANSWERED' => 'Atendida', 'NO ANSWER' => 'Não atendida', 'BUSY' => 'Ocupado', 'FAILED' => 'Falhou'];
+    $rows = [];
+    foreach ($lst as $r) {
+        $tem = recordingHasAudio($r['recordingfile'], $r['calldate'], $r['uniqueid']);
+        $x = ['data' => date('d/m/Y H:i:s', strtotime($r['calldate'])), 'origem' => $lab($r['src']), 'destino' => $lab($r['dst']), 'status' => $stPt[$r['disposition']] ?? $r['disposition'], 'duracao_seg' => (int)$r['billsec'], 'duracao' => floor($r['billsec'] / 60) . 'min ' . ($r['billsec'] % 60) . 's'];
+        // Ligação que entrou pela fila/grupo: mostra qual ramal atendeu
+        if ($r['disposition'] === 'ANSWERED' && preg_match('#/(\d{2,6})[-@]#', (string)$r['dstchannel'], $m) && $m[1] !== (string)$r['dst'] && isset($en[$m[1]])) $x['atendida_por'] = $lab($m[1]);
+        $x += ['uniqueid' => $r['uniqueid'], 'tem_gravacao' => $tem];
+        if (!$tem) $x['motivo_sem_gravacao'] = $r['disposition'] !== 'ANSWERED' ? 'A chamada não foi atendida, então não há conversa gravada.' : explainNoRecording((string)$r['src'], (string)$r['dst'], $en);
+        // Já entrega o link REAL da gravação (válido por 7 dias): o assistente só copia, nunca precisa inventar nem escrever "(url)"
+        elseif (!hasUserPermission('listen_recordings')) $x['gravacao'] = 'este usuário não tem permissão para ouvir gravações';
+        elseif (!empty($GLOBALS['__wa_assistant_user'])) { $GLOBALS['__ai_recordings'][] = ['uniqueid' => $r['uniqueid'], 'file' => '', 'calldate' => $r['calldate']]; $x['gravacao'] = 'será enviada como áudio direto nesta conversa'; }
+        else { $lk = audioSignedUrl($r['uniqueid']); if ($lk !== '') $x['link_gravacao'] = $lk; else $x['gravacao'] = 'existe, mas é grande demais para anexar ao WhatsApp'; }
+        $rows[] = $x;
+    }
+    return $rows;
+}
+
+function aiSearchCalls($cdr, $a) {
+    $sim = function ($v) { return $v === true || $v === 1 || $v === '1' || $v === 'true'; };
+    $lim = max(1, min(30, (int)(($a['limit'] ?? 0) ?: 15)));
+    // ---- quem
+    $T = []; $avisos = []; $ent = [];
+    if ($sim($a['meu_ramal'] ?? false) && trim((string)($a['extension'] ?? '')) === '') {
+        $u = getLoggedUser(); $me = preg_replace('/\D/', '', (string)($u['extension'] ?? ''));
+        if ($me === '') return ['precisa_perguntar' => 'O ramal deste usuário não está no cadastro dele. Pergunte apenas: "Qual é o número do seu ramal?" e, quando ele responder, refaça a mesma busca com extension.'];
+        $a['extension'] = $me; $ent[] = 'seu ramal: ' . $me;
+    }
+    foreach ([['extension', true], ['extension2', true], ['pessoa', false], ['pessoa2', false], ['number', false]] as $f) {
+        $r = aiResolveTarget($a[$f[0]] ?? '', $cdr, $f[1]); if (!$r) continue;
+        foreach ($T as $o) if ($o['alvos'] == $r['alvos']) continue 2;      // o modelo repetiu o mesmo alvo em dois campos
+        $T[] = $r; $ent[] = $r['texto']; if ($r['aviso'] !== '') $avisos[] = $r['aviso'];
+    }
+    foreach ($T as $r) if (!$r['alvos']) return ['resultado' => 'nada', 'entendido' => $ent, 'avisos' => $avisos, 'ligacoes' => []];
+    // ---- quando
+    $semData = aiChatDate($a['data'] ?? '') === '' && empty($a['days']);
+    $h1 = aiChatTime($a['hora'] ?? ''); $h2 = aiChatTime($a['hora_fim'] ?? '');
+    if ($h1 !== '' && $h2 !== '' && $h2 < $h1) { $z = $h1; $h1 = $h2; $h2 = $z; }
+    $ultima = $sim($a['ultima'] ?? false);
+    if ($ultima) $lim = 1;
+    if ($semData && $ultima) $a['days'] = 90;
+    list($d1, $d2, $perTxt) = aiChatRange($a, 1);
+    $umDia = substr($d1, 0, 10) === substr($d2, 0, 10);
+    $ponto = $h1 !== '' && $h2 === '';                                      // hora única: procura em torno dela
+    $tol = $sim($a['aproximado'] ?? false) ? 30 : 2;
+    // ---- demais filtros
+    $dirTxt = ['recebidas' => 'rec', 'feitas' => 'fei'][$a['direcao'] ?? ''] ?? '';
+    $st = strtoupper((string)($a['disposition'] ?? '')); $dmin = max(0, (int)($a['duracao_min_seg'] ?? 0)); $dmax = max(0, (int)($a['duracao_max_seg'] ?? 0)); $soRec = $sim($a['com_gravacao'] ?? false);
+    $temFiltro = $T || $h1 !== '';
+    $tp = ['internas' => 'internal', 'externas' => 'external', 'todas' => 'all'][$a['tipo'] ?? ''] ?? (($T || $ponto) ? 'all' : 'external');
+    if (count($T) > 1) $tp = 'all';
+    $dd = !(isset($a['ocultar_repetidas']) && !$sim($a['ocultar_repetidas'])); if ($ponto) $dd = false;
+    $ordem = ['maior_duracao' => 'billsec DESC, calldate DESC', 'menor_duracao' => 'billsec ASC, calldate DESC', 'antigas' => 'calldate ASC'][$a['ordem'] ?? ''] ?? 'calldate DESC';
+
+    $busca = function ($o) use ($cdr, $T, $dirTxt, $st, $dmin, $dmax, $soRec, $tp, $dd, $ordem) {
+        $o += ['ini' => '', 'fim' => '', 'h1' => '', 'h2' => '', 'alvos' => 'todos', 'extras' => true, 'perto' => '', 'lim' => 15];
+        $p = [':i' => $o['ini'], ':f' => $o['fim']]; $w = ['calldate BETWEEN :i AND :f', cdrDedupCond(60, $dd), cdrTypeCond($o['alvos'] === 'todos' ? $tp : 'all')];
+        if ($o['h1'] !== '') { $w[] = 'TIME(calldate) BETWEEN :h1 AND :h2'; $p[':h1'] = $o['h1'] . ':00'; $p[':h2'] = $o['h2'] . ':59'; }
+        if ($T && $o['alvos'] !== 'livre') {
+            $c = []; foreach ($T as $k => $t) $c[] = aiTargetCond($t['alvos'], $k, ($o['extras'] && count($T) === 1) ? $dirTxt : (($o['extras'] && $k === 0) ? $dirTxt : ''), $p);
+            $w[] = '(' . implode($o['alvos'] === 'todos' ? ' AND ' : ' OR ', $c) . ')';
+        } elseif (!$T && $o['extras'] && $dirTxt !== '') $w[] = $dirTxt === 'rec' ? 'LENGTH(src) > 4' : 'LENGTH(dst) > 4';
+        if ($o['extras']) {
+            if ($st === 'PERDIDAS' || $st === 'NO ANSWER') $w[] = "disposition <> 'ANSWERED'"; elseif (in_array($st, ['ANSWERED', 'BUSY', 'FAILED'], true)) $w[] = "disposition = '$st'";
+            if ($dmin) $w[] = "billsec >= $dmin"; if ($dmax) $w[] = "billsec <= $dmax AND disposition = 'ANSWERED'"; if ($soRec) $w[] = "recordingfile <> '' AND billsec > 0";
+        }
+        $wh = implode(' AND ', $w);
+        $s = $cdr->prepare("SELECT COUNT(*) t, SUM(disposition='ANSWERED') a FROM cdr WHERE $wh"); $s->execute($p); $tot = $s->fetch(PDO::FETCH_ASSOC);
+        $or = $ordem; if ($o['perto'] !== '') { $or = 'ABS(TIMESTAMPDIFF(SECOND, calldate, :pt)) ASC, billsec DESC'; $p[':pt'] = $o['perto']; }
+        $s = $cdr->prepare("SELECT calldate, src, dst, dstchannel, disposition, billsec, uniqueid, recordingfile FROM cdr WHERE $wh ORDER BY $or LIMIT " . (int)$o['lim']); $s->execute($p);
+        return ['tot' => (int)$tot['t'], 'at' => (int)$tot['a'], 'l' => $s->fetchAll(PDO::FETCH_ASSOC)];
+    };
+    $ex = [];
+    if ($dirTxt) $ex[] = $dirTxt === 'rec' ? 'recebidas' : 'feitas';
+    if ($st !== '') $ex[] = ['ANSWERED' => 'atendidas', 'PERDIDAS' => 'não atendidas', 'NO ANSWER' => 'não atendidas', 'BUSY' => 'ocupado', 'FAILED' => 'falhou'][$st] ?? $st;
+    if ($dmin) $ex[] = "com pelo menos {$dmin}s"; if ($dmax) $ex[] = "com até {$dmax}s"; if ($soRec) $ex[] = 'com gravação';
+    $quando = function ($txt) use ($h1, $h2, $ponto, $tol) { return $txt . ($ponto ? ($tol > 2 ? ' por volta das ' : ' às ') . $h1 : ($h1 !== '' ? ", das $h1 às $h2" : '')); };
+    $base = ['entendido' => array_merge($ent, $ex), 'periodo' => $quando($perTxt), 'filtro_aplicado' => aiDedupNote($dd) . ' Tipo: ' . cdrTypeLabel($tp) . '.']; if ($avisos) $base['avisos'] = $avisos;
+    $ok = function ($r, $extra = []) use ($base, $cdr) { $rows = aiCallRows($r['l'], $cdr); return $extra + $base + ['resultado' => 'exato', 'total_encontrado' => $r['tot'], 'atendidas' => $r['at'], 'mostrando' => count($rows), 'ligacoes' => $rows]; };
+    $hm = function ($m) use ($h1) { $t = strtotime('2000-01-02 ' . $h1); $x = $t + $m * 60; return date('Y-m-d', $x) < '2000-01-02' ? '00:00' : (date('Y-m-d', $x) > '2000-01-02' ? '23:59' : date('H:i', $x)); };
+    $j1 = $ponto ? $hm(-$tol) : $h1; $j2 = $ponto ? $hm($tol) : $h2;
+    $perto = ($ponto && $umDia) ? substr($d1, 0, 10) . " $h1:30" : '';
+
+    // 1) exatamente o que foi pedido
+    $r = $busca(['ini' => $d1, 'fim' => $d2, 'h1' => $j1, 'h2' => $j2, 'perto' => $perto, 'lim' => $lim]);
+    if ($r['l']) return $ok($r);
+    // 2) não disse o dia: amplia o período sozinho em vez de responder "não achei"
+    if ($semData && $temFiltro) foreach ([7, 30, 90] as $n) {
+        list($e1, $e2) = aiChatRange(['days' => $n], 1);
+        $r = $busca(['ini' => $e1, 'fim' => $e2, 'h1' => $j1, 'h2' => $j2, 'lim' => min($lim, 10)]);
+        if ($r['l']) return $ok($r, ['periodo' => $quando("últimos $n dias"), 'instrucao' => "Hoje não há nenhuma; a busca foi ampliada para os últimos $n dias. Diga isso ao usuário."]);
+    }
+    // 3) mesmo dia, o que mais se aproxima, sempre identificado
+    $vistos = []; $prox = [];
+    $junta = function ($r, $motivo) use (&$vistos, &$prox, $cdr) {
+        $nv = []; foreach ($r['l'] as $x) if (!isset($vistos[$x['uniqueid']])) { $vistos[$x['uniqueid']] = true; $nv[] = $x; }
+        foreach (aiCallRows($nv, $cdr) as $x) { $x['por_que_apareceu'] = $motivo; $prox[] = $x; }
+    };
+    if ($ex) $junta($busca(['ini' => $d1, 'fim' => $d2, 'h1' => $j1, 'h2' => $j2, 'extras' => false, 'perto' => $perto, 'lim' => 4]), 'mesmo pedido, mas sem o filtro "' . implode(', ', $ex) . '"');
+    if ($h1 !== '') {
+        if ($T && $ponto && count($T) > 1) $junta($busca(['ini' => $d1, 'fim' => $d2, 'h1' => $hm(-max(5, $tol)), 'h2' => $hm(max(5, $tol)), 'alvos' => 'algum', 'extras' => false, 'perto' => $perto, 'lim' => 3]), 'mesmo horário, com um dos dois lados pedidos');
+        if ($umDia) $junta($busca(['ini' => $d1, 'fim' => $d2, 'extras' => false, 'perto' => $perto !== '' ? $perto : substr($d1, 0, 10) . " $h1:00", 'lim' => 4]), 'mesmos ramais/números, em outro horário do mesmo dia');
+        if ($T && $ponto && $umDia) $junta($busca(['ini' => $d1, 'fim' => $d2, 'h1' => $j1, 'h2' => $j2, 'alvos' => 'livre', 'extras' => false, 'perto' => $perto, 'lim' => 5]), 'mesmo horário pedido, mas com outros ramais (confira se o ramal ou número foi digitado certo)');
+    }
+    if (count($T) > 1 && count($prox) < 3) $junta($busca(['ini' => $d1, 'fim' => $d2, 'alvos' => 'algum', 'extras' => false, 'perto' => $perto, 'lim' => 4]), 'com só um dos dois lados pedidos, no mesmo período');
+    if ($prox) return $base + ['resultado' => 'aproximado', 'total_encontrado' => 0, 'aproximadas' => array_slice($prox, 0, 8),
+        'instrucao' => 'NÃO existe ligação exatamente como pedida. Comece dizendo isso (com o dia, a hora e quem foi pedido) e depois mostre as "aproximadas", dizendo que são aproximadas e usando por_que_apareceu para explicar.'];
+    // 4) nada no dia: conta em que outros dias houve, sem misturar as listas
+    $o = $base + ['resultado' => 'nada', 'total_encontrado' => 0, 'ligacoes' => []]; $dias = [];
+    if ($T) {
+        $r = $busca(['ini' => date('Y-m-d 00:00:00', strtotime($d1) - 15 * 86400), 'fim' => date('Y-m-d 23:59:59', strtotime($d2) + 15 * 86400), 'extras' => false, 'perto' => substr($d1, 0, 10) . ' 12:00:00', 'lim' => 30]);
+        foreach ($r['l'] as $x) { $k = date('d/m/Y', strtotime($x['calldate'])); $dias[$k] = ($dias[$k] ?? 0) + 1; }
+    }
+    if ($dias) $o['outros_dias_com_ligacoes'] = array_slice($dias, 0, 4, true);
+    $o['instrucao'] = 'Nenhuma ligação no período pedido. Diga isso' . ($dias ? ' e ofereça os outros_dias_com_ligacoes (só as datas e quantidades); não liste ligações de outro dia sem o usuário aceitar.' : ' e sugira conferir o número, o ramal ou a data.');
+    return $o;
+}
+
+/** Quem mais ligou, qual ramal mais atendeu, horários e dias de pico. */
+function aiCallsRanking($cdr, $a) {
+    list($d1, $d2, $per) = aiChatRange($a, 7);
+    $por = $a['por'] ?? 'numero'; $p = [':i' => $d1, ':f' => $d2]; $w = "calldate BETWEEN :i AND :f AND " . cdrDedupCond(60, true) . ' AND ' . cdrTypeCond(['internas' => 'internal', 'todas' => 'all'][$a['tipo'] ?? ''] ?? 'external');
+    if (($a['disposition'] ?? '') === 'ANSWERED') $w .= " AND disposition = 'ANSWERED'"; elseif (in_array($a['disposition'] ?? '', ['PERDIDAS', 'NO ANSWER'], true)) $w .= " AND disposition <> 'ANSWERED'";
+    $dir = []; foreach (aiDirectory($cdr) as $r) $dir[$r[0] === 'contato' ? 'c' . substr($r[1], -8) : 'r' . $r[1]] = $r[2];
+    $s = $cdr->prepare("SELECT calldate, src, dst, channel, dstchannel, disposition, billsec FROM cdr WHERE $w ORDER BY calldate DESC LIMIT 50000"); $s->execute($p);
+    $feitas = ($a['direcao'] ?? '') === 'feitas'; $rep = []; $g = []; $em = getExtensionsMap(); $ds = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+    while ($r = $s->fetch(PDO::FETCH_ASSOC)) {
+        if ($por === 'hora') $k = date('H', strtotime($r['calldate'])) . 'h';
+        elseif ($por === 'dia') $k = date('d/m/Y', strtotime($r['calldate'])) . ' (' . $ds[(int)date('w', strtotime($r['calldate']))] . ')';
+        elseif ($por === 'ramal') {
+            $k = isset($em[$r['src']]) ? $r['src'] : (preg_match('#/(\d{2,6})[-@]#', (string)$r['dstchannel'], $m) && isset($em[$m[1]]) ? $m[1] : (isset($em[$r['dst']]) ? $r['dst'] : ''));
+            if ($k === '') continue; $k .= ' (' . ($dir['r' . $k] ?? '') . ')';
+        } else {
+            $k = $feitas ? $r['dst'] : $r['src']; if (strlen($k) < 5) continue;      // "quem mais ligou" = só quem ligou para a empresa
+            $f8 = substr(preg_replace('/\D/', '', $k), -8); $k = $rep[$f8] ?? ($rep[$f8] = $k);   // mesmo cliente com/sem zero, DDD ou 9
+            $c = $dir['c' . substr(preg_replace('/\D/', '', $k), -8)] ?? ''; if ($c !== '') $k .= " ($c)";
+        }
+        if (!isset($g[$k])) $g[$k] = ['quem' => (string)$k, 'chamadas' => 0, 'atendidas' => 0, 'conversa_seg' => 0, 'mais_recente' => date('d/m/Y H:i', strtotime($r['calldate']))];
+        $g[$k]['chamadas']++; if ($r['disposition'] === 'ANSWERED') $g[$k]['atendidas']++; $g[$k]['conversa_seg'] += (int)$r['billsec'];
+    }
+    usort($g, function ($x, $y) { return $y['chamadas'] - $x['chamadas']; });
+    return ['periodo' => $per, 'por' => $por, 'total_diferentes' => count($g), 'ranking' => array_slice($g, 0, max(1, min(20, (int)(($a['limit'] ?? 0) ?: 10))))];
+}
+
+/** Clientes que ligaram, não foram atendidos e até agora ninguém falou com eles. */
+function aiMissedWithoutReturn($cdr, $a) {
+    list($d1, $d2, $per) = aiChatRange($a, 1);
+    $s = $cdr->prepare("SELECT calldate, src, dst, disposition FROM cdr WHERE calldate BETWEEN :i AND :f AND LENGTH(src) > 4 ORDER BY calldate"); $s->execute([':i' => $d1, ':f' => $d2]);
+    $m = [];
+    while ($r = $s->fetch(PDO::FETCH_ASSOC)) {
+        $k = substr(preg_replace('/\D/', '', $r['src']), -8); if ($k === '') continue;
+        if ($r['disposition'] === 'ANSWERED') continue;
+        if (!isset($m[$k])) $m[$k] = ['numero' => $r['src'], 'tentativas' => 0, 't' => []];
+        $m[$k]['ult'] = $r['calldate']; $m[$k]['destino'] = $r['dst'];
+        if (!$m[$k]['t'] || strtotime($r['calldate']) - end($m[$k]['t']) > 60) { $m[$k]['tentativas']++; $m[$k]['t'][] = strtotime($r['calldate']); }   // tocou em vários ramais = uma tentativa
+    }
+    if ($m) {   // conversa atendida (em qualquer sentido) no mesmo momento ou depois da última tentativa
+        $s = $cdr->prepare("SELECT calldate, src, dst FROM cdr WHERE calldate >= :i AND disposition = 'ANSWERED' AND billsec > 0 AND (LENGTH(src) > 4 OR LENGTH(dst) > 4)"); $s->execute([':i' => $d1]);
+        while ($r = $s->fetch(PDO::FETCH_ASSOC)) foreach (['src', 'dst'] as $c) { $k = substr(preg_replace('/\D/', '', $r[$c]), -8); if (isset($m[$k]) && strtotime($r['calldate']) >= strtotime($m[$k]['ult']) - 60) unset($m[$k]); }
+    }
+    $nm = []; foreach (aiDirectory($cdr) as $r) $nm[$r[0] === 'contato' ? 'c' . substr($r[1], -8) : 'r' . $r[1]] = $r[2];
+    $out = []; foreach (array_reverse($m, true) as $k => $x) $out[] = ['numero' => $x['numero'], 'nome' => $nm['c' . $k] ?? '', 'tentativas' => $x['tentativas'], 'ultima_tentativa' => date('d/m/Y H:i:s', strtotime($x['ult'])), 'ligou_para' => $x['destino'] . (isset($nm['r' . $x['destino']]) ? ' (' . $nm['r' . $x['destino']] . ')' : '')];
+    usort($out, function ($p, $q) { return strcmp(date('YmdHis', DateTime::createFromFormat('d/m/Y H:i:s', $q['ultima_tentativa'])->getTimestamp()), date('YmdHis', DateTime::createFromFormat('d/m/Y H:i:s', $p['ultima_tentativa'])->getTimestamp())); });
+    return ['periodo' => $per, 'criterio' => 'Clientes que ligaram e não foram atendidos, e depois disso não houve conversa com eles (nem ligando de novo, nem retorno nosso).', 'total' => count($out), 'clientes' => array_slice($out, 0, 25)];
+}
