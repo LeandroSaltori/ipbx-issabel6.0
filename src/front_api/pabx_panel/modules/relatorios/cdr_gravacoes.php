@@ -119,7 +119,7 @@ if ($ast_db) {
         $sql = "SELECT calldate, src, dst, disposition, duration, billsec, uniqueid, recordingfile, lastapp, dcontext FROM cdr WHERE " . $__where . " ORDER BY calldate DESC LIMIT " . (int)$per_page . " OFFSET " . (int)$__offset;
         $q_cdr = $ast_db->prepare($sql);
         $q_cdr->execute($params);
-        $cdr_list = $q_cdr->fetchAll(PDO::FETCH_ASSOC);
+        $cdr_list = recordingCleanRows($q_cdr->fetchAll(PDO::FETCH_ASSOC));
     } catch (Exception $e) {}
 }
 

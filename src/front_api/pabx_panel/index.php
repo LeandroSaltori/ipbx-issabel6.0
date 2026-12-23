@@ -488,7 +488,7 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
                         ORDER BY calldate DESC 
                         LIMIT 100";
                 $stmt = $ast_db->query($sql);
-                if ($stmt) $calls = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                if ($stmt) $calls = recordingCleanRows($stmt->fetchAll(PDO::FETCH_ASSOC));
             } catch (Exception $e) {}
         }
 
@@ -3536,11 +3536,21 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
 .ai-msg a{color:#a5b4fc;text-decoration:underline}
 .ai-msg table{border-collapse:collapse;font-size:11px;margin:6px 0;display:block;overflow:auto}
 .ai-msg th,.ai-msg td{border:1px solid #475569;padding:3px 6px;white-space:nowrap}
+.ai-cards{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.ai-card{background:#1c1b2f;border:1px solid #475569;border-radius:10px;padding:7px 10px;font-size:12px}
+.ai-card>div{display:flex;flex-wrap:wrap;gap:2px 8px;padding:2px 0}
+.ai-card>div>b{color:#94a3b8;font-weight:600;min-width:78px}
+.ai-card>div>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.ai-rec{display:inline-flex;gap:6px;flex-wrap:wrap}
+.ai-rec button,.ai-msg .ai-rec a{display:inline-block;border:0;border-radius:8px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;overflow:visible;width:auto;color:#fff;background:#6366f1;text-decoration:none}
+.ai-msg .ai-rec a{background:#334155}
+.ai-rec-player{margin-top:6px;color:#fda4af;font-size:12px}
+.ai-rec-player audio{width:100%;min-width:230px;height:38px;display:block}
 .ai-chip{display:inline-block;margin:3px 4px 0 0;padding:5px 10px;border-radius:999px;border:1px solid #6366f1;background:transparent;color:#c7d2fe;font-size:11px;cursor:pointer;white-space:nowrap;flex-shrink:0;width:auto;overflow:visible}
 .ai-chip:hover{background:#6366f1;color:#fff}
 #ai-chat-form{display:flex;align-items:flex-end;gap:8px;padding:10px;background:#1c1b2f;border-top:1px solid #334155}
 #ai-chat-input{flex:1;background:#0f172a;border:1px solid #334155;border-radius:12px;color:#fff;padding:9px 12px;font-size:13px;outline:none;resize:none;font-family:inherit;line-height:1.4;max-height:132px;overflow-y:auto}
-#ai-chat-send{background:linear-gradient(135deg,#7c3aed,#6366f1);border:0;color:#fff;border-radius:12px;padding:0 14px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;width:auto;overflow:visible}
+#ai-chat-send{background:linear-gradient(135deg,#7c3aed,#6366f1);border:0;color:#fff;border-radius:12px;padding:0 14px;height:38px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;width:auto;overflow:visible}
 </style>
 <script>
 // Se o arquivo da gravação não existir mais no servidor, troca o player "morto" por um aviso claro
@@ -3624,11 +3634,16 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
     var lines = t.split('\n'), out = [], tbl = [];
     function flush(){ if(!tbl.length) return; var h = tbl[0], rows = tbl.slice(2);
       var cells = function(l,tag){ return '<tr>'+l.replace(/^\||\|$/g,'').split('|').map(function(c){return '<'+tag+'>'+c.trim()+'</'+tag+'>';}).join('')+'</tr>'; };
-      out.push('<table>'+cells(h,'th')+rows.map(function(r){return cells(r,'td');}).join('')+'</table>'); tbl = []; }
+      var hs = h.trim().replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});
+      if (hs.length > 3) {   // tabela larga vira cartões: sem barra de rolagem na janela do chat
+        out.push('<div class="ai-cards">'+rows.map(function(r){ return '<div class="ai-card">'+r.trim().replace(/^\||\|$/g,'').split('|').map(function(c,i){ return '<div><b>'+(hs[i]||'')+'</b><span>'+c.trim()+'</span></div>'; }).join('')+'</div>'; }).join('')+'</div>');
+      } else out.push('<table>'+cells(h,'th')+rows.map(function(r){return cells(r,'td');}).join('')+'</table>');
+      tbl = []; }
     lines.forEach(function(l){ if (/^\s*\|.*\|\s*$/.test(l)) tbl.push(l); else { flush(); out.push(l); } });
     flush();
-    t = out.join('\n').replace(/\n(?=<table)|(<\/table>)\n/g,'$1');
-    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]*get_audio\.php\?[^\s)]*)\)/g, function(m,l,u){ return '<audio preload="none" controls src="'+u+'" style="width:100%;margin:4px 0"></audio><br><a href="'+u+'" target="_blank" rel="noopener">Abrir / baixar áudio</a>'; });
+    t = out.join('\n').replace(/\n(?=<table|<div class="ai-cards)|(<\/table>|<\/div>)\n/g,'$1');
+    // Gravação: botões próprios (Ouvir abre o player largo aqui na conversa; Baixar salva com o nome da gravação). Mesmo endereço do painel, não depende da URL pública.
+    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]*get_audio\.php\?([^\s)]*))\)/g, function(m,l,u,q){ q = q.replace(/"/g,''); return '<span class="ai-rec"><button type="button" class="ai-rec-play" data-src="get_audio.php?'+q+'">▶ Ouvir</button><a class="ai-rec-dl" href="get_audio.php?'+q+'&amp;download=1">⬇ Baixar</a></span>'; });
     t = t.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')
          .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>')
          .replace(/\n/g,'<br>');
@@ -3639,9 +3654,19 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
     dlg = document.createElement('dialog'); dlg.id = 'ai-chat-dialog';
     dlg.innerHTML = '<div id="ai-chat-head"><span><i class="fa-solid fa-robot"></i> Assistente IPbx Prisma</span><span><button type="button" id="ai-chat-new" title="Nova conversa"><i class="fa-solid fa-rotate-right"></i></button> <button type="button" id="ai-chat-x" title="Fechar">✕</button></span></div>'
       + '<div id="ai-chat-body"></div>'
-      + '<form id="ai-chat-form"><textarea id="ai-chat-input" rows="1" autocomplete="off" placeholder="Pergunte sobre ramais, ligações, filas... (Shift+Enter pula linha)"></textarea><button id="ai-chat-send" type="submit">Enviar</button></form>';
+      + '<form id="ai-chat-form"><textarea id="ai-chat-input" rows="1" autocomplete="off" placeholder="Pergunte sobre ligações, ramais..." title="Enter envia; Shift+Enter pula linha"></textarea><button id="ai-chat-send" type="submit">Enviar</button></form>';
     document.body.appendChild(dlg);
     body = dlg.querySelector('#ai-chat-body');
+    body.addEventListener('click', function(e){
+      var b = e.target.closest ? e.target.closest('.ai-rec-play') : null; if (!b) return;
+      var box = b.parentNode, p = box.nextElementSibling;
+      if (p && p.classList.contains('ai-rec-player')) { var au = p.querySelector('audio'); if (au) au.pause(); p.remove(); b.textContent = '▶ Ouvir'; return; }
+      p = document.createElement('div'); p.className = 'ai-rec-player';
+      var a = document.createElement('audio'); a.controls = true; a.setAttribute('controlsList', 'nodownload'); a.setAttribute('data-nodl', '1');
+      a.onerror = function(){ p.textContent = 'Não foi possível tocar: esta chamada não tem áudio gravado na central.'; };
+      a.src = b.getAttribute('data-src'); p.appendChild(a); box.parentNode.insertBefore(p, box.nextSibling);
+      b.textContent = '✕ Fechar'; a.play().catch(function(){});
+    });
     dlg.querySelector('#ai-chat-x').onclick = function(){ dlg.close(); };
     dlg.querySelector('#ai-chat-new').onclick = async function(){
       try { await fetch('index.php?api_action=ai_chat_clear', {method:'POST'}); } catch(e){}
@@ -3699,6 +3724,7 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
 })();
 </script>
 <?php endif; ?>
+<?php require __DIR__ . '/includes/rec_download.php'; ?>
 <script>
 /* Tempo real: quando o Chat IA (ou outro usuário) altera agendamentos, envios ou ramais, a tela aberta se atualiza sozinha. */
 (function () {

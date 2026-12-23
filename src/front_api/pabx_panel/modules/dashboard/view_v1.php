@@ -358,12 +358,12 @@ foreach ($real_extensions as $ext_item) {
 $recent_calls = [];
 if ($ast_db) {
     try {
-        $q_cdr_recent = $ast_db->query("SELECT uniqueid, calldate, src, dst, disposition, billsec, recordingfile FROM cdr WHERE $sql_date_condition $sql_call_type_condition AND recordingfile != '' ORDER BY calldate DESC LIMIT 10");
-        if ($q_cdr_recent) $recent_calls = $q_cdr_recent->fetchAll(PDO::FETCH_ASSOC);
+        $q_cdr_recent = $ast_db->query("SELECT uniqueid, calldate, src, dst, disposition, billsec, recordingfile FROM cdr WHERE $sql_date_condition $sql_call_type_condition AND recordingfile != '' AND billsec > 0 ORDER BY calldate DESC LIMIT 10");
+        if ($q_cdr_recent) $recent_calls = recordingCleanRows($q_cdr_recent->fetchAll(PDO::FETCH_ASSOC));
 
         if (empty($recent_calls)) {
             $q_cdr_fallback = $ast_db->query("SELECT uniqueid, calldate, src, dst, disposition, billsec, recordingfile FROM cdr WHERE $sql_date_condition $sql_call_type_condition ORDER BY calldate DESC LIMIT 10");
-            if ($q_cdr_fallback) $recent_calls = $q_cdr_fallback->fetchAll(PDO::FETCH_ASSOC);
+            if ($q_cdr_fallback) $recent_calls = recordingCleanRows($q_cdr_fallback->fetchAll(PDO::FETCH_ASSOC));
         }
     } catch (Exception $ex) {}
 }
@@ -890,7 +890,7 @@ if ($ast_db) {
                         <td class="py-3 px-4 text-center">
                             <?php if (!empty($c['recordingfile'])): ?>
                             <audio preload="none" controls class="h-7 w-48 inline-block opacity-90">
-                                <source src="relatorio_filas.php?action=stream_audio&uid=<?php echo urlencode($c['uniqueid']); ?>" type="audio/wav" onerror="ipbxRecFail(this)">
+                                <source src="get_audio.php?uid=<?php echo urlencode($c['uniqueid']); ?>" type="audio/wav" onerror="ipbxRecFail(this)">
                             </audio>
                             <?php else: echo recNoneBadge($c['src'], $c['dst'], 'text-slate-500 text-[10px] italic'); endif; ?>
                         </td>
@@ -1464,7 +1464,7 @@ async function openKpiDetailModal(kpiType) {
                 if (c.uniqueid && c.recordingfile) {   // só mostra o player quando a chamada foi gravada (internas e não gravadas ficam sem player)
                     audioHTML = `
                         <audio preload="none" controls class="h-6 w-44 inline-block opacity-90">
-                            <source src="relatorio_filas.php?action=stream_audio&uid=${encodeURIComponent(c.uniqueid)}" type="audio/wav" onerror="ipbxRecFail(this)">
+                            <source src="get_audio.php?uid=${encodeURIComponent(c.uniqueid)}" type="audio/wav" onerror="ipbxRecFail(this)">
                         </audio>
                     `;
                 }

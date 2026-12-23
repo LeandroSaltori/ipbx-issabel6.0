@@ -101,6 +101,10 @@ return [
     ]],
     ['id' => 'assistente', 'titulo' => 'Assistente inteligente (Chat IA)', 'icon' => 'fa-robot', 'itens' => [
         ['t' => 'Como usar', 'd' => 'Clique no botão do assistente e escreva em linguagem normal, por exemplo: "quantas chamadas perdidas hoje?" ou "quem ligou do número 11 9999-0000?". Na caixa de mensagem, Enter envia; para pular de linha sem enviar, use Shift + Enter (a caixa cresce conforme você escreve).'],
+        ['t' => 'Achar uma ligação por dia, hora e ramal', 'imgs' => [['f' => 'manual/chat-ligacao.png', 'c' => 'Ligações em cartões, com 1) Ouvir e 2) Baixar.']], 'd' => 'O assistente procura a ligação exatamente no dia e no horário que você pedir, inclusive ligações entre ramais.',
+            'aviso' => 'Chamada não atendida não tem conversa gravada: aparece como "Sem gravação".',
+            'passos' => ['Abra o assistente e escreva o dia, a hora e os ramais ou o número. Exemplo: "ligação do ramal 204 com o 217 no dia 22/12 às 12h59".', 'Se a ligação existir, ela aparece em um cartão com data, origem, destino, status e duração.', 'Se não existir, o assistente avisa e mostra as mais próximas do mesmo dia, identificadas como aproximadas. Se o ramal digitado não existir, ele sugere os parecidos.', 'Clique em Ouvir para tocar na própria conversa, ou em Baixar para salvar o arquivo com o nome da gravação.'],
+            'kw' => 'chat ia assistente data hora ligação gravação ouvir baixar aproximada'],
         ['t' => 'O que ele consulta', 'd' => 'Chamadas, resumo do período, situação dos ramais e das filas, tudo com dados reais da sua central.'],
         ['t' => 'Ouvir gravações', 'd' => 'Peça a gravação de uma chamada e o player aparece dentro do próprio chat, com opção de abrir ou baixar.'],
         ['t' => 'Enviar relatório por WhatsApp', 'd' => 'Peça "envie o resumo de hoje para a Maria". O assistente mostra um cartão com o destinatário e o texto e só envia depois do seu Confirmar. Funciona só para contatos cadastrados. Veja também "Chat IA: enviar e agendar por conversa".'],

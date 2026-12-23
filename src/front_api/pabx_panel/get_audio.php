@@ -59,7 +59,7 @@ if (!empty($uid)) {
                     $matches = glob($rp);
                     if ($matches) {
                         foreach ($matches as $m) {
-                            if (file_exists($m) && is_file($m) && filesize($m) > 0) {
+                            if (recordingFileOk($m)) {
                                 $foundPath = $m;
                                 break 2;
                             }
@@ -74,7 +74,7 @@ if (!empty($uid)) {
         if (!$foundPath) {
             try {
                 $legs = [];
-                $q = $ast_db->prepare("SELECT calldate, recordingfile FROM cdr WHERE recordingfile <> '' AND (linkedid = :u OR uniqueid = :u OR linkedid = (SELECT linkedid FROM (SELECT linkedid FROM cdr WHERE uniqueid = :u LIMIT 1) t)) ORDER BY billsec DESC LIMIT 10");
+                $q = $ast_db->prepare("SELECT calldate, recordingfile FROM cdr WHERE recordingfile <> '' AND (uniqueid = :u OR (linkedid <> '' AND (linkedid = :u OR linkedid = (SELECT linkedid FROM (SELECT linkedid FROM cdr WHERE uniqueid = :u LIMIT 1) t)))) ORDER BY billsec DESC LIMIT 10");
                 $q->execute([':u' => $uid]);
                 $legs = $q->fetchAll(PDO::FETCH_ASSOC);
                 foreach ($legs as $lg) {
@@ -88,7 +88,7 @@ if (!empty($uid)) {
             $g = glob("$root/*{$uid}*") ?: glob("$root/*/*/*/*{$uid}*") ?: [];
             foreach ($g as $m) {
                 $rp = realpath($m);
-                if ($rp && is_file($rp) && filesize($rp) > 0 && strpos($rp, $root . '/') === 0) { $foundPath = $rp; break; }
+                if ($rp && recordingFileOk($rp) && strpos($rp, $root . '/') === 0) { $foundPath = $rp; break; }
             }
         }
     }
@@ -99,11 +99,11 @@ if (!$foundPath && !empty($uid)) {
     $__names = [];
     if (!empty($row['recordingfile'])) $__names[] = basename($row['recordingfile']);
     foreach ($__names as $__n) {
-        $fp = trim((string)@shell_exec('find /var/spool/asterisk/monitor/ -name ' . escapeshellarg($__n) . ' -size +0 2>/dev/null | head -n 1'));
+        $fp = trim((string)@shell_exec('find /var/spool/asterisk/monitor/ -name ' . escapeshellarg($__n) . ' -size +799c 2>/dev/null | head -n 1'));
         if ($fp !== '' && is_file($fp)) { $foundPath = $fp; break; }
     }
     if (!$foundPath && preg_match('/^[0-9]+\.[0-9]+$/', $uid)) {
-        $fp = trim((string)@shell_exec('find /var/spool/asterisk/monitor/ -name ' . escapeshellarg("*{$uid}*") . ' -size +0 2>/dev/null | head -n 1'));
+        $fp = trim((string)@shell_exec('find /var/spool/asterisk/monitor/ -name ' . escapeshellarg("*{$uid}*") . ' -size +799c 2>/dev/null | head -n 1'));
         if ($fp !== '' && is_file($fp)) $foundPath = $fp;
     }
 }
@@ -144,5 +144,5 @@ if ($foundPath) {
 // Arquivo não encontrado: nunca gerar áudio sintético
 http_response_code(404);
 header('Content-Type: text/plain; charset=utf-8');
-echo 'Áudio não encontrado';
+echo $uid !== '' ? 'Esta chamada não tem gravação: não foi atendida ou o arquivo de áudio não existe mais na central.' : 'Áudio não encontrado';
 exit;

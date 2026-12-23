@@ -198,7 +198,7 @@ foreach ($cdr_list as $c_real) {
     $sat = ($an && $an['satisfacao'] !== null && $an['satisfacao'] !== '') ? $an['satisfacao'] . '/5' : 'não inferida';
     $audited_calls[] = [
         'id' => $c_real['uniqueid'],
-        'has_recording' => !empty($c_real['recordingfile']),
+        'has_recording' => recordingHasAudio($c_real['recordingfile'] ?? '', $c_real['calldate'], $c_real['uniqueid']),
         'src_num' => (string)($c_real['src'] ?? ''), 'dst_num' => (string)($c_real['dst'] ?? ''),
         'analyzed' => (bool)$an,
         'stale' => (bool)$an && !empty($c_real['recordingfile']) && (int)($an['analysis_ver'] ?? 0) < AI_CALL_ANALYSIS_VER,

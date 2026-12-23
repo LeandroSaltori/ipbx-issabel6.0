@@ -150,7 +150,7 @@ $fetch_list = function ($limit, $offset) use ($pq, $cdr, $where_sql, $p, $f_av, 
                 $op = !empty($r['src']) ? $r['src'] : '-';
                 if (preg_match('/(?:SIP|PJSIP|IAX2)\/(\d{3,5})/', $r['channel'] . ' ' . $r['dstchannel'], $m)) $op = $m[1];
                 $out[] = ['operador' => $op, 'fila' => $r['accountcode'], 'data' => date('Y-m-d', $ts), 'hora' => date('H:i:s', $ts), 'telefone' => !empty($r['cnum']) ? $r['cnum'] : ($r['src'] ?: '-'),
-                          'avaliacao' => 'NÃO AVALIOU', 'solucao' => '', '_uid' => $r['uniqueid'], '_rec' => $r['recordingfile'], '_bill' => (int)$r['billsec']];
+                          'avaliacao' => 'NÃO AVALIOU', 'solucao' => '', '_uid' => $r['uniqueid'], '_rec' => recordingHasAudio($r['recordingfile'], $r['calldate'], $r['uniqueid']) ? $r['recordingfile'] : '', '_bill' => (int)$r['billsec']];
             }
         } catch (Throwable $e) {}
     }
@@ -194,11 +194,11 @@ if ($cdr) {
         $__tel = preg_replace('/\D/', '', (string)$__r['telefone']); if (strlen($__tel) > 4) $__tel = substr($__tel, -8);
         if (!$__ts || $__tel === '') continue;
         try {
-            $st = $cdr->prepare("SELECT uniqueid, recordingfile, billsec, accountcode FROM cdr WHERE calldate BETWEEN ? AND ? AND (src LIKE ? OR dst LIKE ? OR channel LIKE ? OR dstchannel LIKE ?)
+            $st = $cdr->prepare("SELECT uniqueid, calldate, recordingfile, billsec, accountcode FROM cdr WHERE calldate BETWEEN ? AND ? AND (src LIKE ? OR dst LIKE ? OR channel LIKE ? OR dstchannel LIKE ?)
                                  ORDER BY (CASE WHEN recordingfile IS NOT NULL AND recordingfile <> '' THEN 1 ELSE 0 END) DESC, ABS(TIMESTAMPDIFF(SECOND, calldate, ?)) ASC LIMIT 1");
             $st->execute([date('Y-m-d H:i:s', $__ts - 300), date('Y-m-d H:i:s', $__ts + 120), "%$__tel%", "%$__tel%", "%$__tel%", "%$__tel%", date('Y-m-d H:i:s', $__ts)]);
             if ($c = $st->fetch(PDO::FETCH_ASSOC)) {
-                $__r['_uid'] = $c['uniqueid']; $__r['_rec'] = $c['recordingfile']; $__r['_bill'] = (int)$c['billsec'];
+                $__r['_uid'] = $c['uniqueid']; $__r['_rec'] = recordingHasAudio($c['recordingfile'], $c['calldate'], $c['uniqueid']) ? $c['recordingfile'] : ''; $__r['_bill'] = (int)$c['billsec'];
                 if (empty($__r['fila']) && !empty($c['accountcode'])) $__r['fila'] = $c['accountcode'];
             }
         } catch (Throwable $e) {}

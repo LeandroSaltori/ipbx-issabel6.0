@@ -6002,19 +6002,91 @@ function audioSignedUrl($uid, $ttl = 604800, $onlyConfigured = false) {
     return $base . '/pabx_panel/get_audio.php?uid=' . rawurlencode($uid) . '&exp=' . $exp . '&sig=' . $sig;
 }
 
+/** Arquivo de gravação com áudio de verdade? Chamada não atendida deixa só o cabeçalho (arquivo "vazio" de dezenas de bytes, que toca 0:00). */
+function recordingFileOk($path) {
+    return is_file($path) && (int)@filesize($path) >= 800;
+}
+
 /** Localiza o arquivo de gravação (somente dentro de /var/spool/asterisk/monitor). */
-function findRecordingPath($recordingfile, $calldate) {
+function findRecordingPath($recordingfile, $calldate, $deep = true) {
     $rec = basename((string)$recordingfile);
     if ($rec === '' || $rec === '.' || $rec === '..') return '';
     $t = strtotime($calldate) ?: time();
     $root = '/var/spool/asterisk/monitor';
-    $cands = ["$root/$rec", $root . '/' . date('Y/m/d', $t) . "/$rec", $root . '/' . date('Y/m', $t) . "/$rec"];
-    foreach (glob("$root/*/*/*/$rec") ?: [] as $g) $cands[] = $g;
-    foreach ($cands as $c) {
+    $ok = function ($c) use ($root) {
         $rp = realpath($c);
-        if ($rp !== false && is_file($rp) && filesize($rp) > 0 && strpos($rp, $root . '/') === 0) return $rp;
-    }
+        return ($rp !== false && recordingFileOk($rp) && strpos($rp, realpath($root) . '/') === 0) ? $rp : '';
+    };
+    foreach (["$root/$rec", $root . '/' . date('Y/m/d', $t) . "/$rec", $root . '/' . date('Y/m', $t) . "/$rec"] as $c) { $p = $ok($c); if ($p !== '') return $p; }
+    if ($deep) foreach (glob("$root/*/*/*/$rec") ?: [] as $c) { $p = $ok($c); if ($p !== '') return $p; }
     return '';
+}
+
+/** A chamada tem áudio que dá para ouvir? Usado pelas listas e pelo Chat IA para não oferecer "Ouvir/Baixar" de gravação que não existe. */
+function recordingHasAudio($recordingfile, $calldate, $uid = '') {
+    if ((string)$recordingfile === '') return false;
+    $root = '/var/spool/asterisk/monitor';
+    if (!is_dir($root) || !is_readable($root)) return true;   // sem como conferir: mantém o comportamento anterior
+    if (findRecordingPath($recordingfile, $calldate, false) !== '') return true;
+    $day = $root . '/' . date('Y/m/d', strtotime($calldate) ?: time());
+    if (preg_match('/^[0-9]+\.[0-9]+$/', (string)$uid)) {     // arquivo renomeado/convertido ou de outra perna: procura pelo ID da chamada
+        foreach (array_merge(glob("$day/*{$uid}*") ?: [], glob("$root/*{$uid}*") ?: []) as $g) if (recordingFileOk($g)) return true;
+    }
+    if (is_dir($day)) return false;                            // a pasta do dia existe e o áudio não está nela
+    return findRecordingPath($recordingfile, $calldate, true) !== '';
+}
+
+/** Zera recordingfile das linhas do CDR cujo áudio não existe (a tela mostra "Sem gravação" em vez de um player quebrado). */
+function recordingCleanRows(array $rows) {
+    foreach ($rows as $k => $r) {
+        if (!empty($r['recordingfile']) && !recordingHasAudio($r['recordingfile'], $r['calldate'] ?? '', $r['uniqueid'] ?? '')) $rows[$k]['recordingfile'] = '';
+    }
+    return $rows;
+}
+
+/** Período de uma consulta do Chat IA: data exata (data / data_fim) ou últimos N dias. Retorna [inicio, fim, texto, exata]. */
+function aiChatRange($a, $defDays) {
+    $d1 = aiChatDate($a['data'] ?? ''); $d2 = aiChatDate($a['data_fim'] ?? '');
+    if ($d1 !== '') {
+        if ($d2 === '') $d2 = $d1;
+        if ($d2 < $d1) { $x = $d1; $d1 = $d2; $d2 = $x; }
+        $f = function ($d) { return date('d/m/Y', strtotime($d)); };
+        return [$d1 . ' 00:00:00', $d2 . ' 23:59:59', $d1 === $d2 ? 'dia ' . $f($d1) : 'de ' . $f($d1) . ' a ' . $f($d2), true];
+    }
+    $n = max(1, min(90, (int)(($a['days'] ?? 0) ?: $defDays)));
+    return [date('Y-m-d 00:00:00', strtotime('-' . ($n - 1) . ' days')), date('Y-m-d 23:59:59'), $n === 1 ? 'hoje, ' . date('d/m/Y') : "últimos $n dias", false];
+}
+/** Aceita AAAA-MM-DD, DD/MM/AAAA, DD/MM/AA e DD/MM (sem ano: o mais recente que já passou). Retorna AAAA-MM-DD ou ''. */
+function aiChatDate($v) {
+    $v = trim((string)$v);
+    if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})/', $v, $m)) { $y = (int)$m[1]; $mo = (int)$m[2]; $d = (int)$m[3]; }
+    elseif (preg_match('#^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?$#', $v, $m)) {
+        $d = (int)$m[1]; $mo = (int)$m[2]; $y = !empty($m[3]) ? (int)$m[3] : (int)date('Y');
+        if ($y < 100) $y += 2000;
+        if (empty($m[3]) && checkdate($mo, $d, $y) && sprintf('%04d-%02d-%02d', $y, $mo, $d) > date('Y-m-d')) $y--;
+    } else return '';
+    return checkdate($mo, $d, $y) ? sprintf('%04d-%02d-%02d', $y, $mo, $d) : '';
+}
+/** 13:54, 13h54, 13h, 9:05 -> HH:MM ('' se inválido). */
+function aiChatTime($v) {
+    if (!preg_match('/^\s*(\d{1,2})\s*(?:[:h]\s*(\d{2})?)/iu', (string)$v, $m)) return '';
+    $h = (int)$m[1]; $i = (int)($m[2] ?? 0);
+    return ($h < 24 && $i < 60) ? sprintf('%02d:%02d', $h, $i) : '';
+}
+/** Data e hora escritas na pergunta: garante que a consulta use exatamente o que o usuário pediu, mesmo se o modelo esquecer. */
+function aiChatWhenFromText($t) {
+    $o = [];
+    if (preg_match_all('#(?<![\d/])(\d{1,2}/\d{1,2}(?:/\d{2,4})?)(?![\d/])#', str_replace('24/7', '', (string)$t), $m)) {
+        $ds = array_values(array_unique(array_filter(array_map('aiChatDate', $m[1]))));
+        if (count($ds) === 1) $o['data'] = $ds[0];
+        elseif (count($ds) === 2) { sort($ds); $o['data'] = $ds[0]; $o['data_fim'] = $ds[1]; }
+    } elseif (preg_match('/\banteontem\b/iu', (string)$t)) $o['data'] = date('Y-m-d', strtotime('-2 days'));
+    elseif (preg_match('/\bontem\b/iu', (string)$t)) $o['data'] = date('Y-m-d', strtotime('-1 day'));
+    if (preg_match_all('/(?<![\d:])(\d{1,2}(?::\d{2}|\s?h(?:\s?\d{2})?))(?![\d:a-z])/iu', (string)$t, $m)) {
+        $hs = array_values(array_unique(array_filter(array_map('aiChatTime', $m[1]))));
+        if (count($hs) === 1) $o['hora'] = $hs[0];                 // "entre 13h e 15h" fica para o modelo
+    }
+    return $o;
 }
 
 // =========================================================================
@@ -6730,7 +6802,11 @@ function aiChatToolDefs() {
         $fn('search_calls', 'Lista ligações reais do CDR. Filtre por ramal (extension), número externo (number), status e período.', [
             'extension'   => ['type' => 'string', 'description' => 'Ramal (ex.: 201) que originou ou recebeu'],
             'number'      => ['type' => 'string', 'description' => 'Número de telefone (qualquer parte final) em origem ou destino'],
-            'days'        => ['type' => 'integer', 'description' => 'Últimos N dias (1 = hoje). Padrão 1, máx. 90'],
+            'extension2'  => ['type' => 'string', 'description' => 'Segundo ramal, quando pedirem a ligação ENTRE dois ramais (qualquer sentido)'],
+            'data'        => ['type' => 'string', 'description' => 'Dia exato pedido pelo usuário, AAAA-MM-DD (ex.: "dia 22/12"). Quando informado, days é ignorado'],
+            'data_fim'    => ['type' => 'string', 'description' => 'Fim do intervalo, AAAA-MM-DD (só se pediu de um dia até outro)'],
+            'hora'        => ['type' => 'string', 'description' => 'Hora pedida, HH:MM (ex.: 13:54). Use junto com data. Se não houver ligação nesse horário, a ferramenta devolve as aproximadas do mesmo dia'],
+            'days'        => ['type' => 'integer', 'description' => 'Últimos N dias (1 = hoje). Padrão 1, máx. 90. Só quando NÃO pediram um dia exato'],
             'disposition' => ['type' => 'string', 'enum' => ['ANSWERED', 'NO ANSWER', 'BUSY', 'FAILED'], 'description' => 'Filtro de status'],
             'limit'       => ['type' => 'integer', 'description' => 'Máx. de linhas (padrão 15, máx. 30)'],
             'tipo' => ['type' => 'string', 'enum' => ['externas', 'internas', 'todas'], 'description' => 'Padrão externas (ligações com clientes). internas = ramal a ramal; todas = soma das duas'],
@@ -6738,11 +6814,15 @@ function aiChatToolDefs() {
         ]),
         $fn('count_calls_by_number', 'Conta quantas vezes um número ligou/foi chamado nos últimos dias, com total por dia.', [
             'number' => ['type' => 'string', 'description' => 'Número de telefone'],
+            'data'        => ['type' => 'string', 'description' => 'Dia exato pedido pelo usuário, AAAA-MM-DD (ex.: "dia 22/12"). Quando informado, days é ignorado'],
+            'data_fim'    => ['type' => 'string', 'description' => 'Fim do intervalo, AAAA-MM-DD (só se pediu de um dia até outro)'],
             'days'   => ['type' => 'integer', 'description' => 'Últimos N dias (padrão 7, máx. 90)'],
             'tipo' => ['type' => 'string', 'enum' => ['externas', 'internas', 'todas'], 'description' => 'Padrão externas (ligações com clientes). internas = ramal a ramal; todas = soma das duas'],
             'ocultar_repetidas' => ['type' => 'boolean', 'description' => 'Padrão true: ligação que tocou em vários ramais conta uma vez só (igual aos relatórios do painel). false = todos os registros, como a telefonia grava'],
         ], ['number']),
         $fn('period_summary', 'Totais do período separados em externas (clientes), internas (ramal a ramal) e todas, com atendidas, não atendidas, TMA (conversa) e TME (espera).', [
+            'data'        => ['type' => 'string', 'description' => 'Dia exato pedido pelo usuário, AAAA-MM-DD (ex.: "dia 22/12"). Quando informado, days é ignorado'],
+            'data_fim'    => ['type' => 'string', 'description' => 'Fim do intervalo, AAAA-MM-DD (só se pediu de um dia até outro)'],
             'days' => ['type' => 'integer', 'description' => 'Últimos N dias (1 = hoje). Padrão 1'],
             'tipo' => ['type' => 'string', 'enum' => ['externas', 'internas', 'todas'], 'description' => 'Padrão externas (ligações com clientes). internas = ramal a ramal; todas = soma das duas'],
             'ocultar_repetidas' => ['type' => 'boolean', 'description' => 'Padrão true: ligação que tocou em vários ramais conta uma vez só (igual aos relatórios do painel). false = todos os registros, como a telefonia grava'],
@@ -6816,76 +6896,149 @@ function aiDedupNote($on) {
     return $on ? 'Chamadas repetidas ocultadas (quando a mesma ligação toca em vários ramais, conta uma vez só, a de maior duração; padrão do painel). Se o usuário quiser ver todos os registros, chame de novo com ocultar_repetidas=false.'
                : 'Sem ocultar repetidas: todos os registros da telefonia (cada ramal que tocou conta como um registro).';
 }
-function aiChatDays($v, $def) { return max(1, min(90, (int)($v ?: $def))); }
 
 function aiChatExecTool($name, $a) {
     global $db;
     $cdr = getAsteriskPdoConnection('asteriskcdrdb');
     $need = ['search_calls', 'count_calls_by_number', 'period_summary', 'recording_link'];
     if (in_array($name, $need, true) && !$cdr) return ['error' => 'Banco de chamadas (CDR) indisponível.'];
-    $since = function ($days) { return date('Y-m-d 00:00:00', strtotime('-' . ($days - 1) . ' days')); };
     $ext2name = [];
     try { foreach ($db->query("SELECT extension, agent_name FROM extensions_config") as $r) $ext2name[$r['extension']] = $r['agent_name']; } catch (Exception $e) {}
 
     try {
         if ($name === 'search_calls') {
-            $days = aiChatDays($a['days'] ?? 1, 1);
-            $lim  = max(1, min(30, (int)($a['limit'] ?? 15)));
-            $w = ['calldate >= :since']; $p = [':since' => $since($days)];
-            if (!empty($a['extension'])) { $w[] = '(src = :e OR dst = :e)'; $p[':e'] = preg_replace('/\D/', '', (string)$a['extension']); }
-            if (!empty($a['number']))    { $w[] = '(src LIKE :n OR dst LIKE :n)'; $p[':n'] = '%' . substr(preg_replace('/\D/', '', (string)$a['number']), -9); }
-            if (!empty($a['disposition']) && in_array($a['disposition'], ['ANSWERED', 'NO ANSWER', 'BUSY', 'FAILED'], true)) { $w[] = 'disposition = :d'; $p[':d'] = $a['disposition']; }
-            $tp = ['internas' => 'internal', 'todas' => 'all'][$a['tipo'] ?? ''] ?? 'external';
+            list($d1, $d2, $perTxt, $exata) = aiChatRange($a, 1);
+            $lim  = max(1, min(30, (int)(($a['limit'] ?? 0) ?: 15)));
+            $dg = function ($v) { return preg_replace('/\D/', '', (string)$v); };
+            $e1 = $dg($a['extension'] ?? ''); $e2 = $dg($a['extension2'] ?? '');
+            if ($e1 === '' && $e2 !== '') { $e1 = $e2; $e2 = ''; }
+            $num = substr($dg($a['number'] ?? ''), -9);
+            $hora = aiChatTime($a['hora'] ?? '');
+            $um_dia = substr($d1, 0, 10) === substr($d2, 0, 10);
+            if (!$um_dia) $hora = '';
+            // Pediu dois ramais ou uma hora exata: procura em todas as chamadas (interna inclusive), senão a ligação pedida ficaria escondida pelo filtro
+            $tpPad = ($e2 !== '' || ($hora !== '' && $num === '')) ? 'all' : 'external';
+            $tp = ($e2 !== '' || $hora !== '') ? $tpPad : (['internas' => 'internal', 'todas' => 'all'][$a['tipo'] ?? ''] ?? 'external');
             $dd = !(isset($a['ocultar_repetidas']) && ($a['ocultar_repetidas'] === false || $a['ocultar_repetidas'] === 'false' || $a['ocultar_repetidas'] === 0));
-            $w[] = cdrDedupCond(60, $dd); $w[] = cdrTypeCond($tp);
-            $where = implode(' AND ', $w);
-            $st = $cdr->prepare("SELECT COUNT(*) t, SUM(disposition='ANSWERED') a FROM cdr WHERE $where"); $st->execute($p); $tot = $st->fetch(PDO::FETCH_ASSOC);
-            $st = $cdr->prepare("SELECT calldate, src, dst, disposition, billsec, uniqueid, (recordingfile <> '') AS rec FROM cdr WHERE $where ORDER BY calldate DESC LIMIT $lim");
-            $st->execute($p);
-            $rows = [];
-            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $rows[] = ['data' => $r['calldate'], 'origem' => $r['src'] . (isset($ext2name[$r['src']]) ? ' (' . $ext2name[$r['src']] . ')' : ''),
-                    'destino' => $r['dst'] . (isset($ext2name[$r['dst']]) ? ' (' . $ext2name[$r['dst']] . ')' : ''),
-                    'status' => $r['disposition'], 'duracao_seg' => (int)$r['billsec'], 'uniqueid' => $r['uniqueid'], 'tem_gravacao' => (bool)$r['rec']];
-                if (!$r['rec']) { $__en = []; foreach ($ext2name as $__k => $__v) $__en[(string)$__k] = true; $rows[count($rows) - 1]['motivo_sem_gravacao'] = explainNoRecording((string)$r['src'], (string)$r['dst'], $__en); }
-                // Já entrega o link REAL da gravação (válido por 7 dias): o assistente só copia, nunca precisa inventar nem escrever "(url)"
-                if ($r['rec']) {
-                    $__ri = count($rows) - 1;
-                    if (!hasUserPermission('listen_recordings')) { $rows[$__ri]['gravacao'] = 'este usuário não tem permissão para ouvir gravações'; }
-                    elseif (!empty($GLOBALS['__wa_assistant_user'])) { $GLOBALS['__ai_recordings'][] = ['uniqueid' => $r['uniqueid'], 'file' => '', 'calldate' => $r['calldate']]; $rows[$__ri]['gravacao'] = 'será enviada como áudio direto nesta conversa'; }
-                    else {
-                        $__lk = audioSignedUrl($r['uniqueid']);
-                        if ($__lk !== '') $rows[$__ri]['link_gravacao'] = $__lk;
-                        else $rows[$__ri]['gravacao'] = 'existe, mas é grande demais para anexar ao WhatsApp';
-                    }
+            if ($hora !== '') $dd = false;
+            $disp = in_array($a['disposition'] ?? '', ['ANSWERED', 'NO ANSWER', 'BUSY', 'FAILED'], true) ? $a['disposition'] : '';
+            // Ramal também conta quando atendeu pela fila/grupo (o destino gravado é a fila; o ramal aparece no canal)
+            $chan = ($hora !== '' || $e2 !== '');
+            $extCond = function ($e, $k) use ($chan) {
+                $c = "src = :{$k}a OR dst = :{$k}b"; $p = [":{$k}a" => $e, ":{$k}b" => $e];
+                if ($chan) { $c .= " OR channel LIKE :{$k}c OR dstchannel LIKE :{$k}d"; $p[":{$k}c"] = "%/$e-%"; $p[":{$k}d"] = "%/$e-%"; }
+                return ["($c)", $p];
+            };
+            // $modo: todos = os dois ramais na mesma chamada; algum = qualquer um deles; livre = sem filtro de ramal/número
+            $busca = function ($ini, $fim, $modo, $limite, $perto) use ($cdr, $tp, $dd, $disp, $e1, $e2, $num, $extCond) {
+                $w = ['calldate BETWEEN :i AND :f', cdrDedupCond(60, $dd), cdrTypeCond($modo === 'todos' ? $tp : ($perto !== '' ? 'all' : $tp))]; $p = [':i' => $ini, ':f' => $fim];
+                if ($disp !== '' && $modo === 'todos') { $w[] = 'disposition = :d'; $p[':d'] = $disp; }
+                if ($modo !== 'livre') {
+                    $c = [];
+                    foreach (['x' => $e1, 'y' => $e2] as $k => $e) if ($e !== '') { $r = $extCond($e, $k); $c[] = $r[0]; $p += $r[1]; }
+                    if ($num !== '') { $c[] = '(src LIKE :n1 OR dst LIKE :n2)'; $p[':n1'] = $p[':n2'] = '%' . $num; }
+                    if ($c) $w[] = '(' . implode($modo === 'todos' ? ' AND ' : ' OR ', $c) . ')';
                 }
+                $wh = implode(' AND ', $w);
+                $st = $cdr->prepare("SELECT COUNT(*) t, SUM(disposition='ANSWERED') a FROM cdr WHERE $wh"); $st->execute($p); $tot = $st->fetch(PDO::FETCH_ASSOC);
+                $ord = 'calldate DESC';
+                if ($perto !== '') { $ord = 'ABS(TIMESTAMPDIFF(SECOND, calldate, :h)) ASC, billsec DESC'; $p[':h'] = $perto; }
+                $st = $cdr->prepare("SELECT calldate, src, dst, disposition, billsec, uniqueid, recordingfile FROM cdr WHERE $wh ORDER BY $ord LIMIT " . (int)$limite);
+                $st->execute($p);
+                return [$tot, $st->fetchAll(PDO::FETCH_ASSOC)];
+            };
+            $__en = []; foreach ($ext2name as $__k => $__v) $__en[(string)$__k] = true;
+            $stPt = ['ANSWERED' => 'Atendida', 'NO ANSWER' => 'Não atendida', 'BUSY' => 'Ocupado', 'FAILED' => 'Falhou'];
+            $monta = function ($lst) use ($ext2name, $__en, $stPt) {
+                $rows = [];
+                foreach ($lst as $r) {
+                    $tem = recordingHasAudio($r['recordingfile'], $r['calldate'], $r['uniqueid']);
+                    $x = ['data' => date('d/m/Y H:i:s', strtotime($r['calldate'])), 'origem' => $r['src'] . (isset($ext2name[$r['src']]) ? ' (' . $ext2name[$r['src']] . ')' : ''),
+                        'destino' => $r['dst'] . (isset($ext2name[$r['dst']]) ? ' (' . $ext2name[$r['dst']] . ')' : ''),
+                        'status' => $stPt[$r['disposition']] ?? $r['disposition'], 'duracao_seg' => (int)$r['billsec'], 'uniqueid' => $r['uniqueid'], 'tem_gravacao' => $tem];
+                    if (!$tem) $x['motivo_sem_gravacao'] = $r['disposition'] !== 'ANSWERED' ? 'A chamada não foi atendida, então não há conversa gravada.' : explainNoRecording((string)$r['src'], (string)$r['dst'], $__en);
+                    // Já entrega o link REAL da gravação (válido por 7 dias): o assistente só copia, nunca precisa inventar nem escrever "(url)"
+                    elseif (!hasUserPermission('listen_recordings')) $x['gravacao'] = 'este usuário não tem permissão para ouvir gravações';
+                    elseif (!empty($GLOBALS['__wa_assistant_user'])) { $GLOBALS['__ai_recordings'][] = ['uniqueid' => $r['uniqueid'], 'file' => '', 'calldate' => $r['calldate']]; $x['gravacao'] = 'será enviada como áudio direto nesta conversa'; }
+                    else {
+                        $lk = audioSignedUrl($r['uniqueid']);
+                        if ($lk !== '') $x['link_gravacao'] = $lk; else $x['gravacao'] = 'existe, mas é grande demais para anexar ao WhatsApp';
+                    }
+                    $rows[] = $x;
+                }
+                return $rows;
+            };
+            $base = ['filtro_aplicado' => aiDedupNote($dd) . ' Tipo: ' . cdrTypeLabel($tp) . '.', 'periodo' => $perTxt . ($hora !== '' ? ' às ' . $hora : '')];
+            // Ramal digitado errado (ex.: 2016 no lugar de 216): avisa e sugere os parecidos que existem
+            foreach ([$e1, $e2] as $__e) {
+                if ($__e === '' || !$__en || isset($__en[$__e])) continue;
+                $par = [];
+                foreach ($__en as $__k => $__v) if (levenshtein((string)$__k, $__e) === 1) $par[] = $__k . ($ext2name[$__k] !== '' ? ' (' . $ext2name[$__k] . ')' : '');
+                $base['aviso_ramal'][] = "Não há ramal $__e cadastrado no painel." . ($par ? ' Parecidos: ' . implode(', ', array_slice($par, 0, 4)) . '. Diga isso ao usuário e pergunte se era um deles.' : '');
             }
-            return ['filtro_aplicado' => aiDedupNote($dd) . ' Tipo: ' . cdrTypeLabel($tp) . '.', 'periodo_dias' => $days, 'total_encontrado' => (int)$tot['t'], 'atendidas' => (int)$tot['a'], 'mostrando' => count($rows), 'ligacoes' => $rows];
+            if ($hora === '') {
+                list($tot, $lst) = $busca($d1, $d2, 'todos', $lim, '');
+                $rows = $monta($lst);
+                $res = $base + ['total_encontrado' => (int)$tot['t'], 'atendidas' => (int)$tot['a'], 'mostrando' => count($rows), 'ligacoes' => $rows];
+                if (!$rows && $exata && $e2 !== '') {
+                    list(, $lst) = $busca($d1, $d2, 'algum', 6, '');
+                    if ($lst) { $res['aproximadas'] = $monta($lst); $res['instrucao'] = 'Não há ligação entre os dois ramais nesse período. Diga isso primeiro e depois mostre as "aproximadas" (mesmo período, com um dos ramais), deixando claro que são aproximadas.'; }
+                }
+                if (!$rows && empty($res['aproximadas'])) $res['instrucao'] = 'Nada encontrado nesse período. Diga isso; não mostre ligações de outro dia sem o usuário pedir.';
+                return $res;
+            }
+            // Data + hora: a ligação exata (até 2 min de diferença); se não houver, as mais próximas do MESMO dia, sempre identificadas como aproximadas
+            $dia = substr($d1, 0, 10); $alvo = strtotime("$dia $hora:00");
+            $jan = function ($m) use ($alvo, $dia) { return [max("$dia 00:00:00", date('Y-m-d H:i:s', $alvo - $m * 60)), min("$dia 23:59:59", date('Y-m-d H:i:s', $alvo + 59 + $m * 60))]; };
+            $h = date('Y-m-d H:i:s', $alvo + 30); $filtrou = ($e1 !== '' || $num !== '');
+            list($i0, $f0) = $jan(2);
+            list($tot, $lst) = $busca($i0, $f0, 'todos', $filtrou ? 5 : 10, $h);
+            if ($lst) {
+                $rows = $monta($lst);
+                return $base + ['resultado' => 'exato', 'total_encontrado' => (int)$tot['t'], 'mostrando' => count($rows), 'ligacoes' => $rows];
+            }
+            $vistos = []; $prox = [];
+            $junta = function ($r, $motivo) use (&$vistos, &$prox, $monta) {
+                $novas = [];
+                foreach ($r[1] as $x) if (!isset($vistos[$x['uniqueid']])) { $vistos[$x['uniqueid']] = true; $novas[] = $x; }
+                foreach ($monta($novas) as $x) { $x['por_que_apareceu'] = $motivo; $prox[] = $x; }
+            };
+            if ($filtrou) {
+                list($i1, $f1) = $jan(5);
+                if ($e2 !== '' || $num !== '') $junta($busca($i1, $f1, 'algum', 3, $h), 'mesmo horário, com um dos ramais/números pedidos');
+                $junta($busca($d1, $d2, 'todos', 3, $h), 'mesmos ramais/números, em outro horário do mesmo dia');
+                $junta($busca($i0, $f0, 'livre', 5, $h), 'mesmo horário pedido, mas com outros ramais (confira se o número do ramal foi digitado certo)');
+                if (count($prox) < 3 && $e2 !== '') $junta($busca($d1, $d2, 'algum', 3, $h), 'um dos ramais pedidos, em outro horário do mesmo dia');
+            } else $junta($busca($d1, $d2, 'livre', 5, $h), 'horário mais próximo no mesmo dia');
+            $prox = array_slice($prox, 0, 8);
+            return $base + ['resultado' => $prox ? 'aproximado' : 'nada', 'total_encontrado' => 0, 'aproximadas' => $prox,
+                'instrucao' => $prox ? 'NÃO existe ligação exatamente como pedida. Comece dizendo isso (com a data, a hora e os ramais pedidos) e depois mostre as "aproximadas", dizendo que são aproximadas e usando por_que_apareceu para explicar. Todas são do dia pedido; não mostre outro dia.'
+                                     : 'Nenhuma ligação nesse dia com esses dados. Diga isso; não mostre ligações de outro dia sem o usuário pedir.'];
         }
         if ($name === 'count_calls_by_number') {
-            $days = aiChatDays($a['days'] ?? 7, 7);
+            list($d1, $d2, $perTxt) = aiChatRange($a, 7);
             $n = '%' . substr(preg_replace('/\D/', '', (string)($a['number'] ?? '')), -9);
             if (strlen($n) < 5) return ['error' => 'Número inválido.'];
             $tp = ['internas' => 'internal', 'todas' => 'all'][$a['tipo'] ?? ''] ?? 'external';
             $dd = !(isset($a['ocultar_repetidas']) && ($a['ocultar_repetidas'] === false || $a['ocultar_repetidas'] === 'false' || $a['ocultar_repetidas'] === 0));
-            $st = $cdr->prepare("SELECT DATE(calldate) d, COUNT(*) t, SUM(disposition='ANSWERED') a FROM cdr WHERE calldate >= :s AND (src LIKE :n OR dst LIKE :n) AND " . cdrDedupCond(60, $dd) . " AND " . cdrTypeCond($tp) . " GROUP BY DATE(calldate) ORDER BY d DESC");
-            $st->execute([':s' => $since($days), ':n' => $n]);
+            $st = $cdr->prepare("SELECT DATE(calldate) d, COUNT(*) t, SUM(disposition='ANSWERED') a FROM cdr WHERE calldate BETWEEN :s AND :f AND (src LIKE :n OR dst LIKE :n) AND " . cdrDedupCond(60, $dd) . " AND " . cdrTypeCond($tp) . " GROUP BY DATE(calldate) ORDER BY d DESC");
+            $st->execute([':s' => $d1, ':f' => $d2, ':n' => $n]);
             $per = []; $tot = 0; $ans = 0;
             foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) { $per[] = ['dia' => $r['d'], 'chamadas' => (int)$r['t'], 'atendidas' => (int)$r['a']]; $tot += (int)$r['t']; $ans += (int)$r['a']; }
-            return ['filtro_aplicado' => aiDedupNote($dd) . ' Tipo: ' . cdrTypeLabel($tp) . '.', 'periodo_dias' => $days, 'total' => $tot, 'atendidas' => $ans, 'por_dia' => $per];
+            return ['filtro_aplicado' => aiDedupNote($dd) . ' Tipo: ' . cdrTypeLabel($tp) . '.', 'periodo' => $perTxt, 'total' => $tot, 'atendidas' => $ans, 'por_dia' => $per];
         }
         if ($name === 'period_summary') {
-            $days = aiChatDays($a['days'] ?? 1, 1);
+            list($d1, $d2, $perTxt) = aiChatRange($a, 1);
             $ext  = "NOT (LENGTH(src) <= 4 AND LENGTH(dst) <= 4)"; // mesma regra do Dashboard: externa = envolve número que não é ramal
             $tp = ['internas' => 'internal', 'todas' => 'all'][$a['tipo'] ?? ''] ?? 'external';
             $dd = !(isset($a['ocultar_repetidas']) && ($a['ocultar_repetidas'] === false || $a['ocultar_repetidas'] === 'false' || $a['ocultar_repetidas'] === 0));
-            $q = function ($cond) use ($cdr, $since, $days, $dd) {
-                $st = $cdr->prepare("SELECT COUNT(*) t, SUM(disposition='ANSWERED') a, AVG(CASE WHEN disposition='ANSWERED' THEN billsec END) tma, AVG(GREATEST(duration-billsec,0)) tme FROM cdr WHERE calldate >= :s AND $cond AND " . cdrDedupCond(60, $dd));
-                $st->execute([':s' => $since($days)]); $r = $st->fetch(PDO::FETCH_ASSOC);
+            $q = function ($cond) use ($cdr, $d1, $d2, $dd) {
+                $st = $cdr->prepare("SELECT COUNT(*) t, SUM(disposition='ANSWERED') a, AVG(CASE WHEN disposition='ANSWERED' THEN billsec END) tma, AVG(GREATEST(duration-billsec,0)) tme FROM cdr WHERE calldate BETWEEN :s AND :f AND $cond AND " . cdrDedupCond(60, $dd));
+                $st->execute([':s' => $d1, ':f' => $d2]); $r = $st->fetch(PDO::FETCH_ASSOC);
                 return ['total' => (int)$r['t'], 'atendidas' => (int)$r['a'], 'nao_atendidas' => (int)$r['t'] - (int)$r['a'], 'tma_seg' => (int)round((float)$r['tma']), 'tme_seg' => (int)round((float)$r['tme'])];
             };
             $e = $q($ext); $i = $q("NOT ($ext)"); $t = $q('1=1');
-            return ['periodo_dias' => $days, 'externas_clientes' => $e, 'internas_ramal_a_ramal' => $i, 'todas' => $t,
+            return ['periodo' => $perTxt, 'externas_clientes' => $e, 'internas_ramal_a_ramal' => $i, 'todas' => $t,
                     'total' => $e['total'], 'atendidas' => $e['atendidas'], 'nao_atendidas' => $e['nao_atendidas'], 'tma_seg' => $e['tma_seg'], 'tme_seg' => $e['tme_seg'],
                     'observacao' => 'Os campos total/atendidas/nao_atendidas/tma/tme no nível raiz são das chamadas EXTERNAS (mesmo critério do Dashboard). Sempre diga ao usuário se o número é de externas, internas ou todas.'];
         }
@@ -6928,7 +7081,7 @@ function aiChatExecTool($name, $a) {
             if (!hasUserPermission('listen_recordings')) return ['error' => 'Este usuário não tem permissão para gravações.'];
             $uid = trim((string)($a['uniqueid'] ?? ''));
             $st = $cdr->prepare("SELECT recordingfile, calldate FROM cdr WHERE uniqueid = :u LIMIT 1"); $st->execute([':u' => $uid]); $r = $st->fetch(PDO::FETCH_ASSOC);
-            if (!$r || $r['recordingfile'] === '') return ['error' => 'Chamada sem gravação.'];
+            if (!$r || !recordingHasAudio($r['recordingfile'], $r['calldate'], $uid)) return ['error' => 'Chamada sem gravação (não foi atendida ou o arquivo de áudio não existe mais na central).'];
             $GLOBALS['__ai_recordings'][] = ['uniqueid' => $uid, 'file' => $r['recordingfile'], 'calldate' => $r['calldate']];
             $url = audioSignedUrl($uid);
             if ($url === '' && !empty($GLOBALS['__wa_assistant_user'])) return ['link' => '(áudio será enviado direto nesta conversa)'];
@@ -7409,6 +7562,7 @@ function aiChatRun($history) {
          . "Responda em português, curto e objetivo. Para QUALQUER pergunta sobre a central (chamadas, ramais, filas, números, gravações, rotas de entrada, horários, feriados, URA, destinos, blacklist, agenda), consulte SEMPRE uma ferramenta antes de responder; nunca responda de memória nem estime. Use SOMENTE dados retornados pelas ferramentas; nunca invente números, ramais ou ligações. Quando falar de quantidade de chamadas, deixe claro se são externas (clientes), internas (ramal a ramal) ou todas: por padrão fale SOMENTE das externas (use tipo=externas), como o Dashboard, e nunca some internas ao total de clientes; só traga internas ou todas se o usuário pedir, e diga qual tipo usou. Se nenhuma ferramenta responder, diga que não encontrou o dado. "
          . "Para rotas de entrada use inbound_routes e conte o caminho em ordem (chega, horário, fila/grupo, toques em segundos, destino se ninguém atender), sem inventar o que estiver como Não informado. Gravações: search_calls já traz tem_gravacao e, quando existe, link_gravacao; para ouvir, escreva o link EXATAMENTE como veio (ex.: [Ouvir gravação](LINK COMPLETO COPIADO)). NUNCA escreva '(url)', 'link' nem endereço inventado; se faltar o link, chame recording_link com o uniqueid. Se tem_gravacao for verdadeiro, jamais diga que não há gravação; se for falso, diga que aquela chamada não foi gravada. Ao listar chamadas, confira o campo tem_gravacao de CADA uma antes de afirmar algo sobre gravações (no WhatsApp o áudio é enviado direto). Se faltar informação (ex.: qual ramal), pergunte. Você consulta e PROPÕE ações. Horários de atendimento, feriados, URA, anúncios, filas e membros são configurados na central: você só os LÊ (inbound_routes) e, se pedirem para alterar, explique que isso se faz na configuração da central; nunca invente como estão. As ações são: propose_daily_summary (resumo diário), propose_blacklist (bloquear/desbloquear número; veja antes com list_blacklist),  propose_whatsapp_send (WhatsApp agora ou agendado, só para contatos cadastrados; com report_days envia o relatório real), propose_report_schedule (relatório recorrente), list_scheduled e propose_cancel_schedule, list_contacts/propose_contact_save/propose_contact_delete/propose_contacts_delete_many (agenda; para apagar vários use propose_contacts_delete_many, que gera UM cartão para todos), list_rules/propose_rule_set/propose_queue_abandon (mensagens de aviso, URA, transbordo e abandono de fila), propose_extension_feature (desvios de chamada) e propose_extension_edit (nome do atendente, celular e avisos por WhatsApp do ramal; você NÃO altera senha de ramal). Ambas apenas PROPÕEM: o usuário confirma por um botão e você nunca diz que foi feito antes disso. Para tabelas use markdown. Para gravações use recording_link e entregue o link em markdown [Ouvir gravação](url). "
          . "FILTROS: por padrão os números ocultam chamadas repetidas (ligação que tocou em vários ramais de um grupo conta uma vez só, igual aos relatórios do painel); o resultado das ferramentas traz filtro_aplicado. Sempre diga em uma frase qual período e qual filtro usou e, se fizer sentido, ofereça mostrar todos os registros (ocultar_repetidas=false). Se o período for ambíguo (ex.: 'como foi o mês?'), pergunte ou declare o período assumido. "
+         . "DATA E HORA: quando o usuário disser um dia ou uma hora, passe data (AAAA-MM-DD) e hora (HH:MM) para a ferramenta e responda SOMENTE com ligações daquele dia; se pedir a ligação entre dois ramais, use extension e extension2. Se resultado for 'aproximado', comece dizendo que não achou a ligação exata e apresente as aproximadas como aproximadas. Mostre a data como veio (dd/mm/aaaa hh:mm:ss) e a duração em minutos e segundos. Na lista de ligações, a última coluna é Gravação, com [Ouvir gravação](LINK) quando houver link_gravacao ou 'Sem gravação'. "
          . "Nunca cite nomes de softwares de terceiros da central telefônica nem do serviço de WhatsApp: o produto se chama IPbx Prisma e o serviço de WhatsApp se chama Prismabot. Se precisar falar da tecnologia, diga apenas \"o sistema\" ou \"a central\". "
          . "NUNCA invente links ou endereços: use somente links devolvidos pelas ferramentas (ex.: recording_link). Se a ferramenta devolver erro, explique o erro ao usuário. "
          . "Se o usuário pedir algo fora do escopo do PABX, explique educadamente o que você pode fazer.";
@@ -7426,6 +7580,7 @@ function aiChatRun($history) {
     $lastQ = ''; foreach (array_reverse($history) as $h) { if (($h['role'] ?? '') === 'user' && is_string($h['content'] ?? null)) { $lastQ = $h['content']; break; } }
     // Qualquer pergunta é consultada no PABX; só saudação/agradecimento curto dispensa a consulta
     $needTool = !preg_match('/^\s*(oi+|ol[áa]|bom dia|boa tarde|boa noite|obrigad[oa]|valeu|ok|certo|beleza|tchau|tudo bem\??)[\s!.,?]*$/iu', $lastQ);
+    $when = aiChatWhenFromText($lastQ);
     $retried = false;
     for ($i = 0; $i < 7; $i++) {
         $r = aiChatRaw($msgs, $cfg);
@@ -7466,6 +7621,11 @@ function aiChatRun($history) {
         foreach ($m['tool_calls'] as $tc) {
             $nm = $tc['function']['name'] ?? ''; $args = json_decode($tc['function']['arguments'] ?? '{}', true) ?: [];
             $used[] = $nm;
+            // Data/hora escritas na pergunta valem mais que o que o modelo preencheu (ele às vezes consultava "hoje")
+            if (in_array($nm, ['search_calls', 'count_calls_by_number', 'period_summary'], true)) {
+                if (!empty($when['data'])) { $args['data'] = $when['data']; $args['data_fim'] = $when['data_fim'] ?? ''; }
+                if ($nm === 'search_calls' && !empty($when['hora'])) $args['hora'] = $when['hora'];
+            }
             $res = aiChatExecTool($nm, $args);
             aiChatCollectFacts($res, $allowed, $facts);
             $msgs[] = ['role' => 'tool', 'tool_call_id' => $tc['id'] ?? '', 'content' => mb_substr(json_encode($res, JSON_UNESCAPED_UNICODE), 0, 14000)];
