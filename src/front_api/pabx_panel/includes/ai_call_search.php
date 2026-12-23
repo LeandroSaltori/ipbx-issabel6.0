@@ -94,7 +94,7 @@ function aiDirectory($cdr) {
     return $dir;
 }
 
-/** Palavra digitada errado? (troca de letras: "traigem" = "triagem"; uma letra a mais/menos) */
+/** Palavra digitada errado? (troca de letras: "finaceiro" = "financeiro"; uma letra a mais/menos) */
 function aiSimilar($a, $b) {
     if (strlen($a) < 4 || strlen($b) < 4 || $a[0] !== $b[0]) return false;
     if (levenshtein($a, $b) <= (strlen($a) >= 8 ? 2 : 1)) return true;
@@ -190,6 +190,41 @@ function aiCallRows(array $lst, $cdr) {
     return $rows;
 }
 
+/** Ramais, filas e grupos escritos na pergunta (até 2), sem confundir com datas, horas e telefones. */
+function aiExtsFromText($t, $cdr) {
+    $q = mb_strtolower((string)$t, 'UTF-8');
+    $q = preg_replace('#\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{1,2}\s?h(?:oras?)?(?:\s?\d{2})?(?:min)?\b|\d{1,2}:\d{2}|\bfinal\s+\d+|\bde\s+\d{4}\b|\b\d+\s*(?:dias|min(?:utos?)?|seg(?:undos?)?|vezes)\b|\b\d{1,2}\s*(?:liga\w*|chamad\w*|[úu]ltim\w*)|\b(?:dia|top|[úu]ltim[ao]s)\s+\d{1,3}\b#u', ' ; ', $q);
+    $q = preg_replace('/\+?\(?\d{2,}\)?[\s.-]*\d{4,5}[\s.-]\d{4}\b|\d{7,}/', ' ; ', $q);           // telefones
+    $num = []; foreach (aiDirectory($cdr) as $r) if ($r[0] !== 'contato') $num[$r[1]] = true;
+    $o = [];
+    if (preg_match_all('/(?<![\d.-])\d{2,6}(?!\d|-\d|[.,]\d)/', $q, $m, PREG_OFFSET_CAPTURE)) foreach ($m[0] as $x) {
+        $antes = substr($q, max(0, $x[1] - 45), min(45, $x[1]));
+        $dito = (bool)preg_match('/\b(?:ramal|ramais|fila|grupo)(?:\s+[^\s;]+){0,3}\s+$/u', $antes);
+        // número curto (ramal 20, 21) só vale quando chamado de ramal ou ligado a outro ramal já dito ("entre o 20 e o 21")
+        if (strlen($x[0]) === 2 && !$dito) $dito = isset($num[$x[0]]) && (bool)preg_match('/(?:\b(?:entre|do|com)(?:\s+o)?\s+|\d\s*(?:e|com|para|pra|,)\s*(?:o\s+)?)$/u', $antes);
+        if ($dito || (strlen($x[0]) > 2 && isset($num[$x[0]]))) $o[$x[0]] = (string)$x[0];
+    }
+    return array_slice(array_values($o), 0, 2);
+}
+/** O modelo às vezes "esquece" os ramais ou refaz a busca sem eles: os que estão na pergunta sempre valem. */
+function aiFixArgs($a, $when, $q, $cdr) {
+    $x = aiExtsFromText($q, $cdr);
+    $meu = !empty($when['meu']) && !preg_match('/meu ramal\W*(?:[ée]\W+(?:o\W+)?)?\d/iu', $q);
+    if (!$meu && $x) unset($a['meu_ramal']);
+    if ($x) {
+        $tem = []; foreach (['extension', 'extension2', 'pessoa', 'pessoa2', 'number'] as $k) $tem[] = preg_replace('/\D/', '', (string)($a[$k] ?? ''));
+        if (array_diff($x, $tem) || count($x) === 2) {
+            unset($a['extension'], $a['extension2']);
+            foreach (['number', 'pessoa', 'pessoa2'] as $k) if (count($x) === 2 || in_array(preg_replace('/\D/', '', (string)($a[$k] ?? '')), $x, true)) unset($a[$k]);
+            if ($meu && count($x) === 1) { $a['meu_ramal'] = true; $a['extension2'] = $x[0]; }
+            else { $a['extension'] = $x[0]; if (isset($x[1])) $a['extension2'] = $x[1]; }
+        }
+    } elseif ($meu && empty($a['extension']) && empty($a['pessoa'])) $a['meu_ramal'] = true;
+    // hora exata na pergunta continua exata; quem devolve as aproximadas (identificadas) é a própria busca
+    if (!empty($when['hora']) && empty($when['aprox'])) unset($a['aproximado']);
+    return $a;
+}
+
 function aiSearchCalls($cdr, $a) {
     $sim = function ($v) { return $v === true || $v === 1 || $v === '1' || $v === 'true'; };
     $lim = max(1, min(30, (int)(($a['limit'] ?? 0) ?: 15)));
@@ -216,7 +251,7 @@ function aiSearchCalls($cdr, $a) {
     list($d1, $d2, $perTxt) = aiChatRange($a, 1);
     $umDia = substr($d1, 0, 10) === substr($d2, 0, 10);
     $ponto = $h1 !== '' && $h2 === '';                                      // hora única: procura em torno dela
-    $tol = $sim($a['aproximado'] ?? false) ? 30 : 2;
+    $tol = $sim($a['aproximado'] ?? false) ? (substr($h1, -2) === '00' ? 60 : 30) : 2;   // "por volta das 14h" costuma incluir 14h45
     // ---- demais filtros
     $dirTxt = ['recebidas' => 'rec', 'feitas' => 'fei'][$a['direcao'] ?? ''] ?? '';
     $st = strtoupper((string)($a['disposition'] ?? '')); $dmin = max(0, (int)($a['duracao_min_seg'] ?? 0)); $dmax = max(0, (int)($a['duracao_max_seg'] ?? 0)); $soRec = $sim($a['com_gravacao'] ?? false);
@@ -272,13 +307,22 @@ function aiSearchCalls($cdr, $a) {
     };
     if ($ex) $junta($busca(['ini' => $d1, 'fim' => $d2, 'h1' => $j1, 'h2' => $j2, 'extras' => false, 'perto' => $perto, 'lim' => 4]), 'mesmo pedido, mas sem o filtro "' . implode(', ', $ex) . '"');
     if ($h1 !== '') {
-        if ($T && $ponto && count($T) > 1) $junta($busca(['ini' => $d1, 'fim' => $d2, 'h1' => $hm(-max(5, $tol)), 'h2' => $hm(max(5, $tol)), 'alvos' => 'algum', 'extras' => false, 'perto' => $perto, 'lim' => 3]), 'mesmo horário, com um dos dois lados pedidos');
+        if ($T && $ponto && count($T) > 1) {
+            $r = $busca(['ini' => $d1, 'fim' => $d2, 'h1' => $hm(-max(5, $tol)), 'h2' => $hm(max(5, $tol)), 'alvos' => 'algum', 'extras' => false, 'perto' => $perto, 'lim' => 3]);
+            // Mesmo dia e horário e com um dos dois ramais: quase sempre é ELA, com o outro ramal trocado. Responde só com ela.
+            if ($r['l'] && $umDia) {
+                $x = aiCallRows($r['l'], $cdr);
+                return $base + ['resultado' => 'provavel', 'total_encontrado' => 0, 'provaveis' => $x,
+                    'instrucao' => 'Não existe ligação entre os dois ramais pedidos nesse horário, mas existe com UM deles, no mesmo horário: é provavelmente a que o usuário procura. Responda em 1 ou 2 frases, por exemplo: "Entre o X e o Y não houve ligação nesse horário, mas às HH:MM:SS o Y falou com o Z. Deve ser esta:" (diga com clareza qual ramal é diferente do pedido) e mostre SOMENTE as "provaveis". Não faça outra busca.'];
+            }
+            $junta($r, 'mesmo horário, com um dos dois lados pedidos');
+        }
         if ($umDia) $junta($busca(['ini' => $d1, 'fim' => $d2, 'extras' => false, 'perto' => $perto !== '' ? $perto : substr($d1, 0, 10) . " $h1:00", 'lim' => 4]), 'mesmos ramais/números, em outro horário do mesmo dia');
-        if ($T && $ponto && $umDia) $junta($busca(['ini' => $d1, 'fim' => $d2, 'h1' => $j1, 'h2' => $j2, 'alvos' => 'livre', 'extras' => false, 'perto' => $perto, 'lim' => 5]), 'mesmo horário pedido, mas com outros ramais (confira se o ramal ou número foi digitado certo)');
+        if ($T && $ponto && $umDia && !$prox) $junta($busca(['ini' => $d1, 'fim' => $d2, 'h1' => $j1, 'h2' => $j2, 'alvos' => 'livre', 'extras' => false, 'perto' => $perto, 'lim' => 3]), 'mesmo horário pedido, mas com outros ramais (confira se o ramal ou número foi digitado certo)');
     }
-    if (count($T) > 1 && count($prox) < 3) $junta($busca(['ini' => $d1, 'fim' => $d2, 'alvos' => 'algum', 'extras' => false, 'perto' => $perto, 'lim' => 4]), 'com só um dos dois lados pedidos, no mesmo período');
-    if ($prox) return $base + ['resultado' => 'aproximado', 'total_encontrado' => 0, 'aproximadas' => array_slice($prox, 0, 8),
-        'instrucao' => 'NÃO existe ligação exatamente como pedida. Comece dizendo isso (com o dia, a hora e quem foi pedido) e depois mostre as "aproximadas", dizendo que são aproximadas e usando por_que_apareceu para explicar.'];
+    if (count($T) > 1 && count($prox) < 3) $junta($busca(['ini' => $d1, 'fim' => $d2, 'alvos' => 'algum', 'extras' => false, 'perto' => $perto, 'lim' => 3]), 'com só um dos dois lados pedidos, no mesmo período');
+    if ($prox) return $base + ['resultado' => 'aproximado', 'total_encontrado' => 0, 'aproximadas' => array_slice($prox, 0, 5),
+        'instrucao' => 'NÃO existe ligação exatamente como pedida. Comece dizendo isso (com o dia, a hora e quem foi pedido) e depois mostre as "aproximadas", dizendo que são aproximadas e usando por_que_apareceu para explicar. Não faça outra busca com menos filtros.'];
     // 4) nada no dia: conta em que outros dias houve, sem misturar as listas
     $o = $base + ['resultado' => 'nada', 'total_encontrado' => 0, 'ligacoes' => []]; $dias = [];
     if ($T) {

@@ -188,7 +188,7 @@ if (isset($_GET['api_action']) || (isset($_GET['action']) && in_array($_GET['act
         $r = aiChatRun($hist);
         aiChatLog($last, $r['tools'] ?? [], !empty($r['ok']));
         if (!empty($r['ok'])) { aiHistorySave('user', $last); aiHistorySave('assistant', $r['text']); }
-        echo json_encode(!empty($r['ok']) ? ['success' => true, 'text' => $r['text'], 'tools' => $r['tools'], 'proposals' => $GLOBALS['__ai_proposals']] : ['success' => false, 'error' => $r['error']], JSON_UNESCAPED_UNICODE);
+        echo json_encode(!empty($r['ok']) ? ['success' => true, 'text' => $r['text'], 'tools' => $r['tools'], 'proposals' => $GLOBALS['__ai_proposals'], 'ui' => (string)filemtime(__FILE__)] : ['success' => false, 'error' => $r['error']], JSON_UNESCAPED_UNICODE);
         exit;
     }
     if ($action === 'ai_chat_history') {
@@ -3626,7 +3626,7 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
 </script>
 <script>
 (function(){
-  var hist = [], dlg = null, body = null, started = false, busy = false;
+  var hist = [], dlg = null, body = null, started = false, busy = false, avisou = false, UI = '<?php echo filemtime(__FILE__); ?>';
   var SUG = ['Última ligação do meu ramal', 'Clientes que ligaram hoje e ficaram sem retorno', 'Ligações de ontem à tarde', 'Quem mais ligou nos últimos 7 dias?', 'Resumo das chamadas de hoje', 'Como estão as filas agora?'];
   function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   function md(t){
@@ -3704,7 +3704,7 @@ dialog#ai-chat-dialog::backdrop{background:rgba(0,0,0,.65);backdrop-filter:blur(
     try {
       var r = await fetch('index.php?api_action=ai_chat', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({messages: hist})});
       var d = await r.json();
-      if (d.success) { w.innerHTML = md(d.text || '(sem resposta)'); hist.push({role:'assistant', content:d.text || ''}); (d.proposals || []).forEach(card); }
+      if (d.success) { w.innerHTML = md(d.text || '(sem resposta)'); hist.push({role:'assistant', content:d.text || ''}); (d.proposals || []).forEach(card); if (d.ui && d.ui !== UI && !avisou) { avisou = true; add('bot', '🔄 O painel foi atualizado e esta aba ainda está na versão antiga. <button type="button" class="ai-chip" onclick="location.reload()">Atualizar agora</button>'); } }
       else { w.innerHTML = '⚠️ ' + esc(d.error || 'Falha ao consultar a IA.'); hist.pop(); }
     } catch(e){ w.innerHTML = '⚠️ ' + esc(e.message); hist.pop(); }
     busy = false; body.scrollTop = body.scrollHeight;
