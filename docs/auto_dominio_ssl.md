@@ -155,8 +155,11 @@ Ligada sozinha pelos 3 comandos de atualização (e pela opção `[26]` do `ipbx
 ```bash
 ipbx-ssl-renovar --status     # domínio, validade e se a renovação está ligada
 ipbx-ssl-renovar --testar     # simula a renovação de verdade, sem trocar o certificado
+ipbx-ssl-renovar --remover DOMINIO  # apaga certificado antigo que nada usa (confere antes e guarda cópia)
 ipbx-ssl-renovar --uninstall  # desliga (rollback); --install liga de novo
 ```
+
+Cada domínio é renovado separadamente, e o alerta traz o motivo daquele domínio. Certificado de domínio antigo, que nem o Apache nem o Webphone usam, não gera alerta: aparece como `SOBRA` no `--status`. O `--remover` recusa certificado em uso e mostra o comando para desfazer.
 
 **Filtro de países (GeoIP):** a validação do Let's Encrypt vem de fora do Brasil e era barrada pelo filtro. Quando faltam 30 dias ou menos, a rotina abre só a porta 80, só durante a renovação (cerca de 1 minuto), e fecha em seguida, mesmo se der erro. O filtro continua ligado. Para desligar esse comportamento: `SSL_ABRE_80=0` em `/etc/ipbx/ssl.conf`.
 

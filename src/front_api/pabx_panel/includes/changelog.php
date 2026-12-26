@@ -6,6 +6,7 @@
  */
 return [
     'done' => [
+        ['data' => '2026-12-26', 'mes' => 'Dezembro/2026', 'novo' => false, 'icon' => 'fa-lock', 'titulo' => 'Alerta de SSL com o motivo certo', 'desc' => 'Quando um certificado não consegue se renovar, o alerta no Telegram agora explica o motivo de cada domínio. Domínio antigo que a central não usa mais deixa de gerar alerta.'],
         ['data' => '2026-12-23', 'mes' => 'Dezembro/2026', 'novo' => true, 'icon' => 'fa-users-rays', 'titulo' => 'Filas com o nome verdadeiro', 'desc' => 'Filas Ao Vivo mostra o nome da fila em destaque e o número logo abaixo. O nome vem do cadastro da central: renomeou lá, muda no painel em poucos segundos. Os relatórios de filas também usam esse nome.'],
         ['data' => '2026-12-23', 'mes' => 'Dezembro/2026', 'novo' => true, 'icon' => 'fa-lock', 'titulo' => 'SSL com renovação automática garantida', 'desc' => 'O certificado de segurança (cadeado) do domínio da central se renova sozinho. O sistema confere se o novo certificado entrou no ar e, se algo impedir a renovação, a equipe técnica é avisada antes do vencimento.'],
         ['data' => '2026-12-23', 'mes' => 'Dezembro/2026', 'novo' => true, 'icon' => 'fa-filter', 'titulo' => 'Assistente: cada informação é um filtro', 'desc' => 'Quanto mais você informa (dia, hora, ramal, cliente, situação), mais certeira é a busca: tudo vale junto. Se uma informação não bater, o assistente mostra a ligação que achou e explica o que é diferente, por exemplo: "Achei esta ligação às 13:54. Só um detalhe: ela foi do ramal 202, e não do 204".'],
