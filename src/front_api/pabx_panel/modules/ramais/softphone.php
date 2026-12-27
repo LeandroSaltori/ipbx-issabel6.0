@@ -18,7 +18,7 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
             <div><b class="text-white">Passo 1.</b> Confira o endereço da central usado pelo softphone (abaixo) e clique em Salvar endereço. Só precisa na primeira vez.</div>
             <div><b class="text-white">Passo 2.</b> Escolha o ramal do cliente.</div>
             <div><b class="text-white">Passo 3.</b> Clique em Gerar link do instalador.</div>
-            <div><b class="text-white">Passo 4.</b> Clique em Baixar instalador (para instalar agora, por exemplo conectado na máquina do cliente) ou em Copiar link / Enviar pelo WhatsApp (para o cliente instalar sozinho).</div>
+            <div><b class="text-white">Passo 4.</b> Clique em Baixar Prisma Softphone (para instalar agora, por exemplo conectado na máquina do cliente) ou em Copiar link / Enviar pelo WhatsApp (para o cliente instalar sozinho).</div>
         </div>
         <div>
             <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">1. Endereço da central usado pelo softphone</label>
@@ -38,29 +38,30 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
             </div>
             <button type="button" id="sp-gen" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-bold">3. Gerar link do instalador</button>
         </div>
+        <div id="sp-msg" class="hidden p-3 rounded-xl text-xs font-bold"></div>
         <div id="sp-linkbox" class="hidden space-y-2">
             <div class="flex items-center gap-2"><input id="sp-link" readonly class="flex-1 px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-white font-mono text-xs">
                 <button type="button" id="sp-link-copy" class="px-2.5 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-bold">Copiar link</button></div>
             <div class="flex flex-wrap gap-2">
-                <a id="sp-dl-inst" href="#" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-download"></i> 4. Baixar instalador</a>
+                <a id="sp-dl-inst" href="#" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-download"></i> 4. Baixar Prisma Softphone</a>
                 <a id="sp-wa" href="#" target="_blank" rel="noopener" class="px-3 py-2 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"><i class="fa-brands fa-whatsapp"></i> Enviar pelo WhatsApp</a>
                 <button type="button" id="sp-regen" class="px-3 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold">Gerar novo link</button>
             </div>
             <p class="text-[11px] text-slate-500">Depois de baixar, abra o arquivo <b>Instalar-Prisma-Softphone</b>. Se o Windows mostrar o aviso azul, clique em Mais informações e depois em Executar assim mesmo.</p>
         </div>
     </div>
-    <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+    <details class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <summary class="cursor-pointer text-sm font-bold text-slate-300">Configuração manual (só para o suporte)</summary>
         <div class="flex flex-wrap items-end gap-3">
-            <p class="text-xs text-slate-400">Ao escolher o ramal acima, os dados dele aparecem aqui (para digitar no MicroSIP, se precisar).</p>
+            <p class="text-xs text-slate-400">Use só se o instalador acima não servir. Aqui o programa é o MicroSIP comum, sem a marca e sem configuração automática. Escolha o ramal acima e os dados dele aparecem aqui.</p>
             <button type="button" id="sp-go" style="display:none" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-sm font-bold">Mostrar dados do ramal</button>
         </div>
-        <div id="sp-msg" class="hidden p-3 rounded-xl text-xs font-bold"></div>
         <div id="sp-out" class="hidden space-y-4">
             <div class="grid gap-3 md:grid-cols-2" id="sp-fields"></div>
             <div class="flex flex-wrap gap-2">
                 <a id="sp-dl-ini" href="#" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-file-arrow-down"></i> Baixar MicroSIP.ini pronto</a>
-                <a id="sp-dl-exe" href="#" target="_blank" rel="noopener" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold"><i class="fa-brands fa-windows"></i> Baixar MicroSIP (instalador)</a>
-                <a id="sp-dl-zip" href="#" target="_blank" rel="noopener" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-file-zipper"></i> Versão portátil (.zip)</a>
+                <a id="sp-dl-exe" href="#" target="_blank" rel="noopener" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold"><i class="fa-brands fa-windows"></i> MicroSIP comum (instalador)</a>
+                <a id="sp-dl-zip" href="#" target="_blank" rel="noopener" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg text-xs font-bold"><i class="fa-solid fa-file-zipper"></i> MicroSIP comum (.zip)</a>
             </div>
             <p id="sp-ver" class="text-[11px] text-slate-400"></p>
             <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 space-y-1.5">
@@ -71,7 +72,7 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
                 <div>4. Se preferir digitar na mão: Menu &gt; Adicionar conta e preencha com os campos acima (a presença publicada fica desmarcada).</div>
             </div>
         </div>
-    </div>
+    </details>
 </div>
 <script>
 (function () {
