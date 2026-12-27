@@ -172,102 +172,63 @@ function softphoneExtByToken($token) {
     } catch (Exception $e) { return ''; }
 }
 
-/** Arquivo .cmd do cliente: pergunta só o ramal e faz o resto. Não contém senha. $host = endereço da central. */
+/**
+ * Registro do MicroSIP deste ramal na central.
+ * 'mark' = validade (relógio da central) do registro mais novo feito por um MicroSIP: o instalador guarda o valor antes de abrir o
+ * programa e só aceita um maior, para não confundir com um registro antigo nem com o telefone de mesa. 'outros' = outros aparelhos.
+ */
+function softphoneRegState($ext) {
+    $r = ['mark' => 0, 'outros' => 0, 'total' => 0];
+    $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)$ext);
+    if ($ext === '') return $r;
+    foreach (preg_split('/\r?\n/', (string)asteriskCliOutput('database show registrar/contact')) as $ln) {
+        if (!preg_match('~^/registrar/contact/([^;\s]+);\S*\s*:\s*(\{.*\})\s*$~', $ln, $m)) continue;
+        $j = json_decode($m[2], true);
+        if (!is_array($j) || (string)($j['endpoint'] ?? $m[1]) !== $ext) continue;
+        $exp = (int)($j['expiration_time'] ?? 0);
+        if ($exp > 0 && $exp < time()) continue; // vencido
+        $r['total']++;
+        if (stripos((string)($j['user_agent'] ?? ''), 'MicroSIP') !== false) $r['mark'] = max($r['mark'], $exp); else $r['outros']++;
+    }
+    if ($r['total'] === 0) { // ramal no canal SIP antigo
+        $p = (string)asteriskCliOutput('sip show peer ' . $ext);
+        if (preg_match('/^\s*Expire\s*:\s*(\d+)/mi', $p, $e) && (int)$e[1] > 0 && preg_match('/^\s*Useragent\s*:\s*(\S.*)$/mi', $p, $u)) {
+            $r['total'] = 1;
+            if (stripos($u[1], 'MicroSIP') !== false) $r['mark'] = time() + (int)$e[1]; else $r['outros'] = 1;
+        }
+    }
+    return $r;
+}
+
+/** Por que o softphone recém-instalado não conectou, em linguagem de cliente (só afirma o que a central mostrou). */
+function softphoneRegMotivo($ext, $ip, array $st) {
+    $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)$ext);
+    if ($st['outros'] > 0) {
+        $aor = (string)asteriskCliOutput('pjsip show aor ' . $ext);
+        $max = preg_match('/^\s*max_contacts\s*:\s*(\d+)/mi', $aor, $m) ? (int)$m[1] : 0;
+        $troca = (bool)preg_match('/^\s*remove_existing\s*:\s*(true|yes)/mi', $aor);
+        if ($max > 0 && $st['total'] >= $max && !$troca) return "O ramal $ext já está em uso em outro aparelho e a central só aceita $max por vez. Desligue o outro aparelho ou peça ao suporte para liberar mais um.";
+    }
+    try {
+        $sec = securityOverview();
+        foreach ($sec['banidos_ativos'] as $b) if ($b['ip'] === $ip) return 'O endereço de internet deste local está bloqueado na segurança da central por tentativas erradas. Peça ao suporte para desbloquear.';
+        foreach ($sec['tentativas'] as $t) {
+            $q = strtotime((string)$t['quando']);
+            if ($t['conta'] === $ext && $t['ip'] === $ip && $q && abs(time() - $q) <= 180 && in_array($t['evento'], ['InvalidPassword', 'ChallengeResponseFailed'], true)) return "A central recusou a senha do ramal $ext. Abra o link de instalação e instale de novo; se repetir, avise o suporte.";
+        }
+    } catch (Throwable $e) {}
+    return "O programa foi instalado, mas a central ainda não recebeu a conexão do ramal $ext. Confira a internet e, se o Windows perguntar sobre o firewall, clique em Permitir. Se continuar, avise o suporte.";
+}
+
+/** Arquivo .cmd do cliente: instala, configura e confere o ramal. Não contém senha. O texto do instalador fica em softphone_instalador.ps1. */
 function softphoneInstallerCmd($host, $ext, $token) {
     $host = preg_replace('/[^a-z0-9.:\-]/', '', strtolower((string)$host));
     $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', (string)$ext);
     $token = preg_replace('/[^0-9a-f]/', '', strtolower((string)$token));
-    $ps = <<<'PS'
-$ErrorActionPreference = 'Stop'
-$Server = '__HOST__'
-$Ext = '__EXT__'
-$Token = '__TOKEN__'
-Add-Type -AssemblyName Microsoft.VisualBasic
-Add-Type -AssemblyName System.Windows.Forms
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-if ($Server -match '^\d+\.\d+\.\d+\.\d+') { [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true } }
-$Log = Join-Path $env:TEMP 'ipbx-microsip.log'
-function Msg($t, $icon = 'Information') { [void][Windows.Forms.MessageBox]::Show($t, 'Instalador MicroSIP', 'OK', $icon) }
-function Say($t) { Write-Host $t; Add-Content -Path $Log -Value ((Get-Date -Format 's') + ' ' + $t) }
-try {
-    Clear-Host
-    Write-Host ''
-    Write-Host '  INSTALADOR DO SOFTPHONE (MicroSIP)' -ForegroundColor Cyan
-    Write-Host ''
-    $ext = $Ext
-    $wc = New-Object Net.WebClient
-    $wc.Headers['User-Agent'] = 'IPbxPrismaInstaller'
-    Say "Preparando o ramal $ext..."
-    $ini = $wc.DownloadData("https://$Server/front_api/softphone.php?cfg=1&t=$Token")
-    if ($ini.Length -lt 4 -or $ini[0] -ne 255 -or $ini[1] -ne 254) {
-        $err = 'Não foi possível buscar a configuração do ramal.'
-        try { $err = ([Text.Encoding]::UTF8.GetString($ini) | ConvertFrom-Json).error } catch {}
-        Say $err; Msg $err 'Warning'; exit
-    }
-    $v = $wc.DownloadString("https://$Server/front_api/softphone.php?ver=1") | ConvertFrom-Json
-    $dir = Join-Path $env:LOCALAPPDATA 'MicroSIP'
-    $iniPath = Join-Path $dir 'microsip.ini'
-    $writeIni = $true
-    if (Test-Path $iniPath) {
-        $r = [Windows.Forms.MessageBox]::Show("Este computador já tem o MicroSIP configurado.`n`nSIM = refazer a configuração com o ramal $ext`nNÃO = só atualizar o programa e manter como está", 'Instalador MicroSIP', 'YesNo', 'Question')
-        if ($r -ne 'Yes') { $writeIni = $false }
-    }
-    Say "Baixando o MicroSIP $($v.version) do site oficial (aguarde)..."
-    $zip = Join-Path $env:TEMP 'microsip-prisma.zip'
-    $tmp = Join-Path $env:TEMP 'microsip-prisma'
-    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-    $wc.DownloadFile($v.zip, $zip)
-    Say 'Instalando...'
-    Get-Process -Name microsip -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds 1
-    Expand-Archive -Path $zip -DestinationPath $tmp -Force
-    $exe = Get-ChildItem -Path $tmp -Filter microsip.exe -Recurse | Select-Object -First 1
-    if (-not $exe) { throw 'O arquivo baixado não contém o MicroSIP.' }
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Copy-Item -Path (Join-Path $exe.DirectoryName '*') -Destination $dir -Recurse -Force
-    if ($writeIni) {
-        if (Test-Path $iniPath) { Copy-Item $iniPath ($iniPath + '.bak') -Force }
-        [IO.File]::WriteAllBytes($iniPath, $ini)
-    }
-    $target = Join-Path $dir 'microsip.exe'
-    $sh = New-Object -ComObject WScript.Shell
-    foreach ($folder in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('Programs'))) {
-        $lnk = $sh.CreateShortcut((Join-Path $folder 'MicroSIP.lnk'))
-        $lnk.TargetPath = $target; $lnk.WorkingDirectory = $dir; $lnk.Save()
-    }
-    # Registra como programa instalado (Configurações > Aplicativos) e cria o desinstalador
-    $unPath = Join-Path $dir 'desinstalar.ps1'
-    $unLines = @(
-        'Get-Process -Name microsip -ErrorAction SilentlyContinue | Stop-Process -Force',
-        '$d = Split-Path -Parent $MyInvocation.MyCommand.Path',
-        'foreach ($f in @([Environment]::GetFolderPath(''Desktop''), [Environment]::GetFolderPath(''Startup''), [Environment]::GetFolderPath(''Programs''))) { Remove-Item (Join-Path $f ''MicroSIP.lnk'') -Force -ErrorAction SilentlyContinue }',
-        'Remove-Item ''HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MicroSIP'' -Recurse -Force -ErrorAction SilentlyContinue',
-        'Start-Process cmd -WindowStyle Hidden -ArgumentList (''/c ping -n 3 127.0.0.1 >nul & rmdir /s /q "'' + $d + ''"'')'
-    )
-    Set-Content -Path $unPath -Value $unLines -Encoding UTF8
-    $rk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MicroSIP'
-    New-Item -Path $rk -Force | Out-Null
-    Set-ItemProperty -Path $rk -Name 'DisplayName' -Value 'MicroSIP'
-    Set-ItemProperty -Path $rk -Name 'DisplayVersion' -Value ([string]$v.version)
-    Set-ItemProperty -Path $rk -Name 'Publisher' -Value 'MicroSIP (instalado pela IPbx Prisma)'
-    Set-ItemProperty -Path $rk -Name 'InstallLocation' -Value $dir
-    Set-ItemProperty -Path $rk -Name 'DisplayIcon' -Value $target
-    Set-ItemProperty -Path $rk -Name 'UninstallString' -Value ('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $unPath + '"')
-    Set-ItemProperty -Path $rk -Name 'NoModify' -Value 1 -Type DWord
-    Set-ItemProperty -Path $rk -Name 'NoRepair' -Value 1 -Type DWord
-    Remove-Item $zip -Force -ErrorAction SilentlyContinue
-    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    Start-Process $target
-    Say 'Concluído.'
-    Msg "Pronto! O MicroSIP foi instalado e já está aberto com o ramal $ext.`n`nUm atalho foi criado na área de trabalho e ele abre sozinho com o Windows." 'Information'
-} catch {
-    Say ('ERRO: ' + $_.Exception.Message)
-    Msg ("Não foi possível concluir a instalação.`n`n" + $_.Exception.Message + "`n`nTente de novo. Se continuar, avise o suporte e informe esta mensagem.") 'Error'
-}
-PS;
-    $ps = str_replace(['__HOST__', '__EXT__', '__TOKEN__'], [$host, $ext, $token], $ps);
-    $head = "@echo off\r\nchcp 65001 >nul\r\ntitle Instalador MicroSIP\r\necho Aguarde, abrindo o instalador...\r\n"
-          . "powershell -NoProfile -ExecutionPolicy Bypass -Command \"\$f='%~f0'; \$s=[IO.File]::ReadAllText(\$f,[Text.Encoding]::UTF8); iex \$s.Substring(\$s.IndexOf('#'+'PS#')+4)\"\r\n"
+    $ps = str_replace(['__HOST__', '__EXT__', '__TOKEN__'], [$host, $ext, $token], (string)file_get_contents(__DIR__ . '/softphone_instalador.ps1'));
+    // O caminho do arquivo vai por variável de ambiente (pasta com apóstrofo no nome não quebra); a janela preta fica escondida.
+    $head = "@echo off\r\nchcp 65001 >nul\r\ntitle Prisma Softphone\r\necho Aguarde, abrindo o instalador...\r\nset \"IPBX_F=%~f0\"\r\n"
+          . "powershell -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"\$s=[IO.File]::ReadAllText(\$env:IPBX_F,[Text.Encoding]::UTF8); iex \$s.Substring(\$s.IndexOf('#'+'PS#')+4)\"\r\n"
           . "exit /b\r\n#PS#\r\n";
     return $head . str_replace("\r\n", "\n", $ps) . "\r\n";
 }

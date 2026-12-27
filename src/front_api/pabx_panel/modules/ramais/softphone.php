@@ -46,7 +46,7 @@ try { $ext_rows = $db->query("SELECT extension, agent_name FROM extensions_confi
                 <a id="sp-wa" href="#" target="_blank" rel="noopener" class="px-3 py-2 bg-emerald-800 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"><i class="fa-brands fa-whatsapp"></i> Enviar pelo WhatsApp</a>
                 <button type="button" id="sp-regen" class="px-3 py-2 bg-rose-700 hover:bg-rose-600 text-white rounded-lg text-xs font-bold">Gerar novo link</button>
             </div>
-            <p class="text-[11px] text-slate-500">Depois de baixar, abra o arquivo <b>Instalar-MicroSIP</b>. Se o Windows mostrar o aviso azul, clique em Mais informações e depois em Executar assim mesmo.</p>
+            <p class="text-[11px] text-slate-500">Depois de baixar, abra o arquivo <b>Instalar-Prisma-Softphone</b>. Se o Windows mostrar o aviso azul, clique em Mais informações e depois em Executar assim mesmo.</p>
         </div>
     </div>
     <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 space-y-4">
