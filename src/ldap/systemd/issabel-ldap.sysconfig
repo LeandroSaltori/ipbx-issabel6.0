@@ -1,1 +1,1 @@
-OPTIONS="-ldapuser cn=admin,dc=pbx,dc=com -ldappass Prisma@500"
+OPTIONS="-ldapuser cn=admin,dc=pbx,dc=com -ldappass TROCAR_SENHA"

@@ -33,7 +33,7 @@
     { "id": "firewall", "type": "security", "label": "Borda e Firewall", "sublabel": "Fail2ban + IPTables", "tag": "Filtro Ativo", "pos": [250, 270], "size": [140, 66] },
     { "id": "asterisk", "type": "backend", "label": "Asterisk Engine", "sublabel": "PBX Core :5060/:8089", "tag": "Canais e RTP", "pos": [460, 180], "size": [146, 68] },
     { "id": "apache", "type": "cloud", "label": "Servidor Apache", "sublabel": "Apache 2.4 + PHP 7.x", "tag": "VirtualHost", "pos": [460, 360], "size": [146, 68] },
-    { "id": "ldap", "type": "backend", "label": "Servico LDAP", "sublabel": "issabel-ldap :10389", "tag": "Prisma@500", "pos": [460, 520], "size": [146, 68] },
+    { "id": "ldap", "type": "backend", "label": "Servico LDAP", "sublabel": "issabel-ldap :10389", "tag": "SENHA_DA_CENTRAL", "pos": [460, 520], "size": [146, 68] },
     { "id": "dialplan", "type": "backend", "label": "Dialplan e Macros", "sublabel": "extensions_custom.conf", "pos": [680, 110], "size": [146, 66] },
     { "id": "ami_agi", "type": "messagebus", "label": "Interfaces AMI / AGI", "sublabel": "AMI :5038 e FastAGI", "pos": [680, 250], "size": [146, 66] },
     { "id": "modules", "type": "frontend", "label": "Modulos Issabel", "sublabel": "CDR, Pesquisa, Filas", "tag": "HTML5 Dialog", "pos": [680, 390], "size": [146, 66] },

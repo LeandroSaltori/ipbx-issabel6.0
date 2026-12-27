@@ -96,7 +96,7 @@ O menu interativo permite escolher exatamente o que deseja atualizar, recarrega 
 | **`[15]`** | **Call Center** | Atualiza a console do agente, discadores preditivos/progressivos, pausas e campanhas ativas e receptivas. | `src/modules/callcenter_config/`, `src/modules/agent_console/` |
 | **`[16]`** | **ChanSpy (Escuta)** | Configura os dialplans de monitoramento em tempo real (escuta secreta, sussurro e intervenção em chamada). | `src/dialplan/chanspy.conf` ➔ `/etc/asterisk/chanspy.conf` |
 | **`[17]`** | **Mensagens Texto (PJSIP)** | Habilita o roteamento de mensagens de texto instantâneas (SIP MESSAGE) entre ramais PJSIP e softphones. | `src/dialplan/textmessages.conf` ➔ `/etc/asterisk/textmessages.conf` |
-| **`[18]`** | **Servidor LDAP** | Instala o servidor `issabel-ldap` nativo na porta 10389 com credenciais padronizadas (`Prisma@500`) e regras de firewall/iptables. | `src/ldap/issabel-ldap`, `/etc/sysconfig/issabel-ldap` |
+| **`[18]`** | **Servidor LDAP** | Instala o servidor `issabel-ldap` nativo na porta 10389 com senha própria de cada central (`ipbx-ldap-senha`) e regras de firewall/iptables. | `src/ldap/issabel-ldap`, `/etc/sysconfig/issabel-ldap` |
 | **`[19]`** | **Música de Espera (MOH)** | Instala a coleção de músicas de espera em alta fidelidade e áudios padronizados para o Asterisk. | `src/sounds/moh/` ➔ `/var/lib/asterisk/moh/` |
 | **`[20]`** | **Monitor Segurança Telegram** | Configura o bot de monitoramento no Telegram para alertas em tempo real de web shells (Emad), firewall e novos usuários. | `scripts/ipbx-sentinel.sh` ➔ `/etc/cron.d/ipbx-sentinel` (monitor único: web shells, firewall, dialplan, cron, contas) |
 | **`[21]`** | **Ferramentas Diagnóstico** | Instala utilitários essenciais de terminal (`tcpdump`, `sngrep`, `nmtui`) e a API de diagnóstico AMI de ramais. | `src/ramais/` ➔ `/var/www/html/ramais/` |
@@ -125,7 +125,7 @@ O servidor LDAP nativo (`issabel-ldap`) roda como serviço em segundo plano na p
 - **Porta:** `10389`
 - **Base DN:** `dc=pbx,dc=com`
 - **Usuário Administrador (Bind DN):** `cn=admin,dc=pbx,dc=com`
-- **Senha Padrão:** `Prisma@500` (configurada em `/etc/sysconfig/issabel-ldap`)
+- **Senha Padrão:** rode `ipbx-ldap-senha` na central (fica em `/etc/sysconfig/issabel-ldap`)
 
 ### 📋 Template XML Pronto para o GDMS da Grandstream:
 Para provisionar centenas de aparelhos via nuvem no GDMS com 1 clique:
@@ -142,7 +142,7 @@ Para provisionar centenas de aparelhos via nuvem no GDMS com 1 clique:
             <part name="protocol">LDAP</part>
             <part name="version">3</part>
             <part name="username">cn=admin,dc=pbx,dc=com</part>
-            <part name="password">Prisma@500</part>
+            <part name="password">SENHA_DA_CENTRAL</part>
             <part name="ldapDisplayName">%cn</part>
             <part name="ldapNumberFilter">(homePhone=%)</part>
             <part name="ldapNumberAttributes">homePhone</part>
@@ -163,7 +163,7 @@ Para provisionar centenas de aparelhos via nuvem no GDMS com 1 clique:
 ```bash
 ldapsearch -x -H ldap://127.0.0.1:10389 \
   -D "cn=admin,dc=pbx,dc=com" \
-  -w "Prisma@500" \
+  -w "SENHA_DA_CENTRAL" \
   -b "dc=pbx,dc=com" "(homePhone=*)"
 ```
 

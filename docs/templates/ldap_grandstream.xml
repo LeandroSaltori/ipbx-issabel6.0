@@ -8,7 +8,7 @@
             <part name="protocol">LDAP</part>
             <part name="version">3</part>
             <part name="username">cn=admin,dc=pbx,dc=com</part>
-            <part name="password">Prisma@500</part>
+            <part name="password">SENHA_DA_CENTRAL</part>
             <part name="ldapDisplayName">%cn</part>
             <part name="ldapNumberFilter">(homePhone=%)</part>
             <part name="ldapNumberAttributes">homePhone</part>

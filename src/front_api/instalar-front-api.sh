@@ -503,6 +503,9 @@ SSL_SRC="$(cd "$SOURCE_DIR/../.." 2>/dev/null && pwd)/scripts/ipbx-ssl-renovar.s
 if [ -f "$SSL_SRC" ]; then
   bash "$SSL_SRC" --install 2>/dev/null || echo " [!] Não consegui ligar a renovação do SSL agora; rode: bash $SSL_SRC --install"
 fi
+# Comando para ver/trocar a senha da agenda LDAP (não muda a senha de quem já usa)
+LDAP_SRC="$(cd "$SOURCE_DIR/../.." 2>/dev/null && pwd)/scripts/ipbx-ldap-senha.sh"
+[ -f "$LDAP_SRC" ] && { bash "$LDAP_SRC" --install 2>/dev/null || echo " [!] Não consegui instalar o comando ipbx-ldap-senha; rode: bash $LDAP_SRC --install"; }
 echo ""
 echo " Pasta de produção: $DEST_DIR"
 echo " Backup original mantido: $BACKUP_OLD"

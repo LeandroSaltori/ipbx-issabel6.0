@@ -1193,12 +1193,10 @@ update_ldap() {
             chmod 644 /etc/systemd/system/issabel-ldap.service
         fi
 
-        if [ ! -f /etc/sysconfig/issabel-ldap ] && [ -f "$LDAP_SYS_SRC" ]; then
-            mkdir -p /etc/sysconfig 2>/dev/null || true
-            cp -f "$LDAP_SYS_SRC" /etc/sysconfig/issabel-ldap
-            chmod 640 /etc/sysconfig/issabel-ldap
-        elif [ -f /etc/sysconfig/issabel-ldap ]; then
-            sed -i 's/issabelPBX/Prisma@500/g' /etc/sysconfig/issabel-ldap 2>/dev/null || true
+        # Senha: central nova ganha uma senha so dela; a que ja existe NUNCA e trocada aqui (trocar: ipbx-ldap-senha --nova)
+        if [ -f "$REPO_DIR/scripts/ipbx-ldap-senha.sh" ]; then
+            bash "$REPO_DIR/scripts/ipbx-ldap-senha.sh" --init
+            bash "$REPO_DIR/scripts/ipbx-ldap-senha.sh" --install
         fi
 
         # Libera porta 10389 no firewalld caso esteja ativo
@@ -1225,6 +1223,13 @@ update_ldap() {
     else
         log_error "Binário LDAP não encontrado no repositório."
     fi
+}
+
+menu_ldap_senha() {
+    command -v ipbx-ldap-senha >/dev/null 2>&1 || return 0
+    echo; ipbx-ldap-senha
+    local r; read -r -p "Trocar a senha da agenda LDAP agora? Os telefones que usam a agenda precisarão da senha nova. (s/N) " r < /dev/tty
+    case "$r" in s|S|sim|SIM) ipbx-ldap-senha --nova ;; esac
 }
 
 # --- 19. MÚSICA DE ESPERA (MOH) ---
@@ -1654,7 +1659,7 @@ while true; do
         15) create_snapshot "Call Center"; update_callcenter; reload_services ;;
         16) create_snapshot "ChanSpy (Escuta)"; update_chanspy; reload_services ;;
         17) create_snapshot "Mensagens Texto"; update_textmessages; reload_services ;;
-        18) create_snapshot "Servidor LDAP"; update_ldap; reload_services ;;
+        18) create_snapshot "Servidor LDAP"; update_ldap; reload_services; menu_ldap_senha ;;
         19) create_snapshot "Música de Espera"; update_moh; reload_services ;;
         20) create_snapshot "Monitor Segurança Telegram"; update_monitor_prisma ;;
         21) create_snapshot "Ferramentas Diagnóstico"; update_diagnostico; reload_services ;;

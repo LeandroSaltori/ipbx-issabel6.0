@@ -8,7 +8,7 @@ Esta pasta reúne os manuais práticos, guias passo a passo e procedimentos de c
 
 | Documento | Assunto / Módulo | Opção no Menu (`ipbx-update`) |
 | :--- | :--- | :---: |
-| [**`ldap_server.md`**](./ldap_server.md) | Guia do Servidor LDAP Integrado na porta 10389 com senha `Prisma@500` | **[18]** |
+| [**`ldap_server.md`**](./ldap_server.md) | Guia do Servidor LDAP Integrado na porta 10389 com senha própria por central | **[18]** |
 | [**`ldap_grandstream.md`**](./ldap_grandstream.md) | Provisionamento LDAP Grandstream (GRP / GXP / GDMS) com XML | **[18]** |
 | [**`ldap_fanvil.md`**](./ldap_fanvil.md) | Guia de Configuração LDAP em telefones Fanvil e Intelbras TIP | **[18]** |
 | [**`openvpn_server.md`**](./openvpn_server.md) | Instalação e Configuração do Servidor OpenVPN (EasyVPN) e Rotas NAT | **[28]** |

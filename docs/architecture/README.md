@@ -12,7 +12,7 @@ O **Archify** compila uma especificação declarativa estruturada em JSON ([`ipb
 * **Vistas Guiadas (Guided Views):**
   * `Fluxo de Voz e Gravacao`: Exibe o percurso da chamada SIP do ramal até a gravação e gravação no CDR.
   * `Gestao Web e Relatorios`: Mostra as conexões do Apache, módulos PHP, bancos MySQL/SQLite e player nativo `<dialog>`.
-  * `Provisionamento e LDAP`: Mapeia a conexão GDMS -> `issabel-ldap` (porta 10389, `Prisma@500`) -> ramais SQLite.
+  * `Provisionamento e LDAP`: Mapeia a conexão GDMS -> `issabel-ldap` (porta 10389, `SENHA_DA_CENTRAL`) -> ramais SQLite.
 * **Inspeção de Nós & Rotas:** Clique em qualquer componente para inspecionar dependências upstream/downstream.
 * **Economia de Tokens:** Qualquer IA pode carregar apenas o arquivo [`ipbx_architecture.json`](./ipbx_architecture.json) (~200 tokens) para entender toda a arquitetura antes de realizar qualquer alteração, sem precisar varrer milhares de linhas de código.
 

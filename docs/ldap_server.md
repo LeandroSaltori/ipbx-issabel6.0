@@ -55,13 +55,23 @@ O comando `ldapsearch` é fornecido pelo pacote `openldap-clients` (instalado au
 # Consultar ramais cadastrados autenticando como admin:
 ldapsearch -x -H ldap://127.0.0.1:10389 \
   -D "cn=admin,dc=pbx,dc=com" \
-  -w "Prisma@500" \
+  -w "SENHA_DA_CENTRAL" \
   -b "dc=pbx,dc=com" "(homePhone=*)"
 ```
 
 ---
 
 ## 🔒 Parâmetros e Configuração de Acesso
+
+Cada central tem a sua senha. Central nova já nasce com uma; central antiga mantém a que tinha até alguém trocar.
+
+```bash
+ipbx-ldap-senha             # mostra a senha e avisa se for a padrão antiga (pública)
+ipbx-ldap-senha --nova      # gera, testa e mostra a senha nova
+ipbx-ldap-senha --desfazer  # volta para a anterior
+```
+
+Depois de trocar, atualize a senha nos telefones que usam a agenda. Até lá eles ligam e recebem normalmente; só a busca na agenda LDAP para.
 
 O arquivo de configuração fica localizado em `/etc/sysconfig/issabel-ldap`.
 

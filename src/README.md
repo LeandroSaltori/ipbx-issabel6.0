@@ -20,7 +20,7 @@ Cada subdiretório possui uma função específica e está vinculado a uma ou ma
 | **[`extensions/`](./extensions/)** | **[8]** | Extensão Click-to-Dial para navegadores e script de discagem rápida (`call.php`). |
 | **[`nome_ramais/`](./nome_ramais/)** | **[10]** | Utilitário e scripts para exibição e sincronização de nomes personalizados dos ramais. |
 | **[`dialplan/`](./dialplan/)** | **[14], [16], [17], [22]** | Dialplans do Asterisk: ChanSpy (`chanspy.conf`), Mensagens PJSIP (`textmessages.conf`), URA de Pesquisa (`pesquisa_satisfacao.conf`) e Features (`features_general_custom.conf`). |
-| **[`ldap/`](./ldap/)** | **[18]** | Servidor LDAP nativo de ramais (`issabel-ldap`), serviço systemd (porta 10389) e senha padronizada `Prisma@500`. |
+| **[`ldap/`](./ldap/)** | **[18]** | Servidor LDAP nativo de ramais (`issabel-ldap`), serviço systemd (porta 10389) e senha própria por central (`ipbx-ldap-senha`). |
 | **[`sounds/`](./sounds/)** | **[19]** | Músicas de Espera (MOH) em alta fidelidade e áudios das URAs de atendimento e pesquisa. |
 | **[`ramais/`](./ramais/)** | **[21]** | Scripts de diagnóstico, monitoramento de status via AMI e testes de ramais SIP/PJSIP. |
 

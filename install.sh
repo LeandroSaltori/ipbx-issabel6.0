@@ -376,12 +376,10 @@ if [ -f "$LDAP_BIN_SRC" ]; then
         chmod 644 /etc/systemd/system/issabel-ldap.service
     fi
 
-    if [ ! -f /etc/sysconfig/issabel-ldap ] && [ -f "$LDAP_SYS_SRC" ]; then
-        mkdir -p /etc/sysconfig 2>/dev/null || true
-        cp -f "$LDAP_SYS_SRC" /etc/sysconfig/issabel-ldap
-        chmod 640 /etc/sysconfig/issabel-ldap
-    elif [ -f /etc/sysconfig/issabel-ldap ]; then
-        sed -i 's/issabelPBX/Prisma@500/g' /etc/sysconfig/issabel-ldap 2>/dev/null || true
+    # Senha: central nova ganha uma senha so dela; a que ja existe NUNCA e trocada aqui (trocar: ipbx-ldap-senha --nova)
+    if [ -f "$REPO_DIR/scripts/ipbx-ldap-senha.sh" ]; then
+        bash "$REPO_DIR/scripts/ipbx-ldap-senha.sh" --init
+        bash "$REPO_DIR/scripts/ipbx-ldap-senha.sh" --install
     fi
 
     # Libera porta 10389 no firewalld caso esteja ativo
@@ -1415,12 +1413,10 @@ if [ -f "$REPO_DIR/src/ldap/issabel-ldap" ]; then
         chmod 644 /etc/systemd/system/issabel-ldap.service
     fi
 
-    if [ ! -f /etc/sysconfig/issabel-ldap ] && [ -f "$REPO_DIR/src/ldap/systemd/issabel-ldap.sysconfig" ]; then
-        mkdir -p /etc/sysconfig 2>/dev/null || true
-        cp -f "$REPO_DIR/src/ldap/systemd/issabel-ldap.sysconfig" /etc/sysconfig/issabel-ldap
-        chmod 640 /etc/sysconfig/issabel-ldap
-    elif [ -f /etc/sysconfig/issabel-ldap ]; then
-        sed -i 's/issabelPBX/Prisma@500/g' /etc/sysconfig/issabel-ldap 2>/dev/null || true
+    # Senha: central nova ganha uma senha so dela; a que ja existe NUNCA e trocada aqui (trocar: ipbx-ldap-senha --nova)
+    if [ -f "$REPO_DIR/scripts/ipbx-ldap-senha.sh" ]; then
+        bash "$REPO_DIR/scripts/ipbx-ldap-senha.sh" --init
+        bash "$REPO_DIR/scripts/ipbx-ldap-senha.sh" --install
     fi
 
     # Libera porta 10389 no firewalld caso esteja ativo

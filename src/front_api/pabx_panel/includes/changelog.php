@@ -6,6 +6,7 @@
  */
 return [
     'done' => [
+        ['data' => '2026-12-27', 'mes' => 'Dezembro/2026', 'novo' => false, 'icon' => 'fa-key', 'titulo' => 'Agenda dos telefones com senha própria', 'desc' => 'A agenda consultada pelos telefones IP (LDAP) agora pode ter uma senha exclusiva de cada central. Centrais novas já saem assim. Nas atuais nada muda até o suporte fazer a troca.'],
         ['data' => '2026-12-26', 'mes' => 'Dezembro/2026', 'novo' => false, 'icon' => 'fa-lock', 'titulo' => 'Alerta de SSL com o motivo certo', 'desc' => 'Quando um certificado não consegue se renovar, o alerta no Telegram agora explica o motivo de cada domínio. Domínio antigo que a central não usa mais deixa de gerar alerta.'],
         ['data' => '2026-12-23', 'mes' => 'Dezembro/2026', 'novo' => true, 'icon' => 'fa-users-rays', 'titulo' => 'Filas com o nome verdadeiro', 'desc' => 'Filas Ao Vivo mostra o nome da fila em destaque e o número logo abaixo. O nome vem do cadastro da central: renomeou lá, muda no painel em poucos segundos. Os relatórios de filas também usam esse nome.'],
         ['data' => '2026-12-23', 'mes' => 'Dezembro/2026', 'novo' => true, 'icon' => 'fa-lock', 'titulo' => 'SSL com renovação automática garantida', 'desc' => 'O certificado de segurança (cadeado) do domínio da central se renova sozinho. O sistema confere se o novo certificado entrou no ar e, se algo impedir a renovação, a equipe técnica é avisada antes do vencimento.'],

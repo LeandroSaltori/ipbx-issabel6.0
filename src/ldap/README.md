@@ -12,7 +12,7 @@ Ao selecionar a opção **`[18]`** no menu **`ipbx-update`** (`ipbx-menu.sh`), o
 - **Porta:** `10389` (TCP)
 - **Base DN:** `dc=pbx,dc=com`
 - **Usuário Administrador (Bind DN):** `cn=admin,dc=pbx,dc=com`
-- **Senha Padrão:** `Prisma@500` (configurada em `/etc/sysconfig/issabel-ldap`)
+- **Senha Padrão:** rode `ipbx-ldap-senha` na central (fica em `/etc/sysconfig/issabel-ldap`)
 
 ---
 
@@ -23,7 +23,7 @@ and Issabel SQLite Address book
 
 If a ldap password is supplied in startup parameters, then ldap queries will
 be authenticated with user: cn=admin,dc=pbx,dc=com and the password supplied
-in the command line -ldappass parameter (Default: `Prisma@500`)
+in the command line -ldappass parameter (see: `ipbx-ldap-senha`)
 
 If no ldap password is supplied, then the server will allow anonymous/guest
 queries with no authentication
@@ -217,7 +217,7 @@ Dirección del servidor: IP_DO_PABX
 Puerto: 10389
 Base: dc=pbx,dc=com
 Nombre de Usuario: cn=admin,dc=pbx,dc=com
-Contraseña: Prisma@500
+Contraseña: SENHA_DA_CENTRAL
 LDAP Numero de Filtro: (|(telephoneNumber=%)(homePhone=%))
 LDAP Nombre de Filtro: (|(cn=%)(displayName=%))
 versión LDAP: 3
@@ -243,7 +243,7 @@ Busqueda de nombre para mostrar: %cn
             <part name="protocol">LDAP</part>
             <part name="version">3</part>
             <part name="username">cn=admin,dc=pbx,dc=com</part>
-            <part name="password">Prisma@500</part>
+            <part name="password">SENHA_DA_CENTRAL</part>
             <part name="ldapDisplayName">%cn</part>
             <part name="ldapNumberFilter">(homePhone=%)</part>
             <part name="ldapNumberAttributes">homePhone</part>
