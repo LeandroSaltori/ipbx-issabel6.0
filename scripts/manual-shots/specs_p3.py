@@ -9,16 +9,16 @@ CHATSEL = '#ai-chat-dialog'
 D7 = [('clicktext', '7 Dias'), ('wait', 2000)]
 add('relatorios', 'Gravação por WhatsApp: arquivo anexo',
   fig('rl0-cdr', 'index.php?module=relatorios&action=cdr_gravacoes', 'Na lista de chamadas, o botão do WhatsApp envia a gravação como arquivo de áudio.', ['Coluna Player & Copiloto: ouvir, baixar e enviar por WhatsApp.'],
-      [m(1, t='Ouvir', up=1, pos='tl')], steps=D7, minw=700))
+      [m(1, t='^\\W*Ouvir$', up=1, pos='l')], steps=D7, minw=700))
 add('relatorios', 'Chat IA: enviar e agendar por conversa',
   fig('rl1-chat', 'index.php?module=dashboard', 'Peça ao assistente e confirme o cartão antes de enviar (conversa de exemplo).', ['Seu pedido, em linguagem normal.', 'Cartão de confirmação: destinatário, texto, data e hora.', 'Confirmar envia ou agenda; Cancelar descarta.'],
       [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot:last-child', pos='tl'), m(3, sel='.ai-chip[data-ok="1"]', pos='b')],
-      steps=CHAT(('me', 'agende o resumo de ontem para a Carlos às 8h'), ('bot', '<b>Confirmar ação?</b><br>Agendar WhatsApp para Carlos Almeida em 02/11 às 08:00: "Bom dia! Segue o resumo de ontem."<br><button type="button" class="ai-chip" data-ok="1">Confirmar</button><button type="button" class="ai-chip" data-ok="0">Cancelar</button>')), minw=520),
+      steps=CHAT(('me', 'agende o resumo de ontem para a Carlos às 8h'), ('bot', '<b>Confirmar ação?</b><br>Agendar WhatsApp para Carlos Almeida em 16/12 às 08:00: "Bom dia! Segue o resumo de ontem."<br><button type="button" class="ai-chip" data-ok="1">Confirmar</button><button type="button" class="ai-chip" data-ok="0">Cancelar</button>')), minw=520),
   fig('rl1-agendados', 'index.php?module=whatsapp&action=disparos', 'O agendamento aparece em Disparo Rápido, na lista Envios Agendados.', ['Lista de Envios Agendados, com o que foi marcado pelo Chat IA.'],
       [m(1, t='Envios Agendados', closest='[class*="rounded"]', pos='tl')], minw=700))
 add('relatorios', 'Pesquisa de Satisfação',
   fig('rl2-pe', 'index.php?module=relatorios&action=pesquisa', 'Filtros e indicadores da pesquisa.', ['Período: Hoje, Ontem, 7 dias, Este mês, Tudo ou Personalizado.', 'Filtros: operador, nota e resolução; depois, Filtrar.', 'Cards: transferidas para a pesquisa, média, taxa de resolução e satisfação.', 'Gráficos com a distribuição das notas e a resolução dos problemas.'],
-      [m(1, t='^Hoje$', up=1, pos='tl'), m(2, t='Todos os operadores', pos='t'), m(3, t='TRANSFERIDAS', closest='[class*="grid"]', pos='tl'), m(4, t='DISTRIBUIÇÃO DAS NOTAS', closest='[class*="rounded"]', pos='tl')], steps=[('clicktext', 'Tudo'), ('wait', 1800)], minw=700, vp=(1440, 1000)))
+      [m(1, t='^Hoje$', up=1, pos='tl'), m(2, sel='select[name=operador]', pos='t'), m(3, t='TRANSFERIDAS', closest='[class*="grid"]', pos='tl'), m(4, t='DISTRIBUIÇÃO DAS NOTAS', closest='[class*="rounded"]', pos='tl')], steps=[('clicktext', 'Tudo'), ('wait', 1800)], minw=700, vp=(1440, 1000)))
 add('relatorios', 'CDR & Gravações',
   fig('rl3-cdr', 'index.php?module=relatorios&action=cdr_gravacoes', 'Filtros e lista de chamadas.', ['Período e busca por ramal ou número.', 'Filtros de origem/destino, fila, duração, status e tipo.', 'Filtrar aplica o que você escolheu.', 'Lista de chamadas: data, origem, destino, duração e resultado.', 'Ouvir abre o player; os outros botões baixam, enviam por WhatsApp ou ligam de volta.'],
       [m(1, t='^Hoje$', up=1, pos='tl'), m(2, t='Origem ou Destino', pos='t'), m(3, t='^\\s*Filtrar', pos='t'), m(4, t='DATA/HORA', closest='thead', pos='tl'), m(5, t='^\\s*Ouvir', pos='r')], steps=D7, minw=700, vp=(1440, 1000)))
@@ -44,15 +44,15 @@ add('relatorios', 'Assistente: externas, internas e todas',
 add('assistente', 'Como usar',
   fig('as0-fab', 'index.php?module=dashboard', 'O botão do assistente fica no canto da tela.', ['Clique no botão para abrir a conversa.'], [m(1, sel='#ai-chat-fab', pos='l')], minw=420, pad=14),
   fig('as0-chat', 'index.php?module=dashboard', 'A janela do assistente.', ['Cabeçalho: Nova conversa (reinicia a tela) e fechar.', 'Perguntas prontas: um clique já pergunta.', 'Campo para escrever com suas palavras; Enter ou Enviar.'],
-      [m(1, sel='#ai-chat-head', pos='tl'), m(2, sel='.ai-chip', pos='tl'), m(3, sel='#ai-chat-form', pos='tl')], steps=[('js', 'aiChatOpen()'), ('wait', 1500)], minw=520))
+      [m(1, sel='#ai-chat-head', pos='l'), m(2, sel='.ai-chip', pos='tl'), m(3, sel='#ai-chat-form', pos='tl')], steps=[('js', 'aiChatOpen()'), ('wait', 1200), ('js', "document.querySelector('#ai-chat-body').innerHTML=''"), ('js', "document.querySelector('#ai-chat-new,#ai-chat-head button')?.click()"), ('wait', 900)], minw=520))
 add('assistente', 'O que ele consulta',
   fig('as1-cons', 'index.php?module=dashboard', 'Exemplo de pergunta e resposta com números do período (conversa de exemplo).', ['Pergunta.', 'Resposta com os dados reais da central.'],
       [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot', pos='tl')],
       steps=CHAT(('me', 'quantas chamadas perdidas hoje?'), ('bot', 'Hoje (chamadas <b>externas</b>) houve <b>12</b> chamadas recebidas, <b>9</b> atendidas e <b>3</b> perdidas. Tempo médio de atendimento: 1m 50s.')), minw=520))
 add('assistente', 'Ouvir gravações',
   fig('as2-grav', 'index.php?module=dashboard', 'O player aparece dentro da conversa (exemplo).', ['Pedido da gravação.', 'Player no próprio chat, com opção de abrir ou baixar.'],
-      [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='audio', pos='tl')],
-      steps=CHAT(('me', 'quero ouvir a última chamada do ramal 201'), ('bot', 'Aqui está a gravação de 01/11 às 05:44 (30s):<br><audio controls style="width:100%"></audio><br><a href="#" style="color:#a5b4fc">Abrir em nova aba</a> · <a href="#" style="color:#a5b4fc">Baixar</a>')), minw=520))
+      [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot:last-child', pos='tl')],
+      steps=CHAT(('me', 'quero ouvir a última chamada do ramal 201'), ('bot', 'Aqui está a gravação de 15/12 às 09:42 (1m 35s):<br><audio controls style="width:100%"></audio><br><a href="#" style="color:#a5b4fc">Abrir em nova aba</a> · <a href="#" style="color:#a5b4fc">Baixar</a>')), minw=520))
 add('assistente', 'Enviar relatório por WhatsApp',
   fig('as3-env', 'index.php?module=dashboard', 'O envio só acontece depois do seu Confirmar (exemplo).', ['Pedido de envio.', 'Cartão com destinatário e texto.', 'Confirmar envia; Cancelar descarta.'],
       [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot', pos='tl'), m(3, sel='.ai-chip[data-ok="1"]', pos='b')],

@@ -1,0 +1,44 @@
+# Mantem as imagens do manual iguais as telas do painel.
+# A cada envio para a main que mexe no painel: abre o painel de demonstracao (so dados de exemplo), tira as imagens de novo
+# e envia so as que mudaram de verdade. Se uma tela do menu nao tiver imagem, ou um artigo sumir, a execucao fica vermelha e nada e enviado.
+name: Imagens do manual
+on:
+  push:
+    branches: [main]
+    paths: ['src/front_api/pabx_panel/**', 'scripts/manual-shots/**', 'scripts/manual-publico/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: manual-imagens
+  cancel-in-progress: true
+jobs:
+  imagens:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    timeout-minutes: 45
+    env: { SHOT_ASSETS: /tmp/shot/, DEBIAN_FRONTEND: noninteractive }
+    steps:
+      - name: Programas
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq git curl ca-certificates tzdata mariadb-server php-cli php-mysql php-sqlite3 php-curl php-mbstring php-xml sqlite3 faketime procps python3-pip python3-pil nodejs npm fonts-liberation fonts-noto-color-emoji >/dev/null
+          pip install --break-system-packages -q playwright && python3 -m playwright install --with-deps chromium >/dev/null
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Painel de demonstracao
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash scripts/manual-shots/demo/recursos.sh
+          bash scripts/manual-shots/demo/ambiente.sh iniciar
+      - name: Tirar as imagens
+        run: python3 scripts/manual-shots/gerar.py
+      - name: Conferir o manual inteiro (textos, marcas, dados e imagens)
+        run: php -l src/front_api/pabx_panel/includes/manual_figuras.php && mkdir -p /tmp/p && php scripts/manual-publico/gerar.php /tmp/p/ajuda
+      - name: Enviar so o que mudou
+        run: |
+          git config user.name "Manual automatico"; git config user.email "noreply@github.com"
+          git add -A src/front_api/img/manual src/front_api/pabx_panel/includes/manual_figuras.php
+          git diff --cached --quiet && { echo "Nenhuma tela mudou."; exit 0; }
+          git commit --no-verify -qm "Manual: imagens das telas atualizadas automaticamente"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 10; done; exit 1

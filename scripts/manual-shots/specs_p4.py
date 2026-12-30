@@ -3,8 +3,9 @@ from specs_p3 import CHAT, D7
 F = {}
 def add(sec, titulo, *figs): F[(sec, titulo)] = list(figs)
 MASK = ('js', "document.querySelectorAll('input').forEach(i=>{ if(/prismabot\\.com|^[0-9a-f-]{20,}/i.test(i.value)) i.value='https://api.exemplo.com.br/v2/api/external/xxxxxxxx'; })")
-WPON = ["sqlite3 /tmp/claude-0/-home-claude/c6c31332-6c51-5b72-ac5e-03aaa26652ab/scratchpad/ut/panel/.ht_whatsapp_config.sqlite \"update system_users set webphone=1 where id=1\""]
-WPOFF = ["sqlite3 /tmp/claude-0/-home-claude/c6c31332-6c51-5b72-ac5e-03aaa26652ab/scratchpad/ut/panel/.ht_whatsapp_config.sqlite \"update system_users set webphone=0 where id=1\""]
+WPOK = "setInterval(()=>{const h=[...document.querySelectorAll('*')].find(e=>e.shadowRoot&&e.shadowRoot.getElementById('st'));if(h){const s=h.shadowRoot.getElementById('st');s.textContent='Conectado · ramal 201';s.style.color='#34d399';s.className=''}},60)"
+WPON = ["sqlite3 /tmp/ipbx-demo/www/.ht_whatsapp_config.sqlite \"update system_users set webphone=1 where id=1\""]
+WPOFF = ["sqlite3 /tmp/ipbx-demo/www/.ht_whatsapp_config.sqlite \"update system_users set webphone=0 where id=1\""]
 add('config', 'APIs & Conexões',
   fig('c0-api', 'index.php?module=configuracoes&action=api', 'Abas da tela APIs & Conexões.', ['Abas: 1 REST API do PABX, 2 API Prismabot, 3 WhatsApp direto (QR Code), 4 Avisos e teste de envio, 5 Banco MySQL (CDR), 6 Restauração global.', 'Endereço e chave da API (exemplo; mostrada só ao administrador).', 'Salvar Credenciais e Testar Conexão.'],
       [m(1, t='REST API', up=1, closest='nav, [class*="flex"]', pos='tl'), m(2, t='URL DA API', up=1, pos='tl'), m(3, t='Salvar Credenciais', pos='t')], steps=[MASK], minw=700, vp=(1440, 900)))
@@ -19,11 +20,11 @@ add('config', 'Enviar mensagem de WhatsApp (topo)',
 add('config', 'Webphone: teclas rápidas com luz de ocupado/livre',
   fig('c4-teclas', 'index.php?module=dashboard', 'Aba de teclas do Webphone.', ['Abas do Webphone: teclado e teclas.', 'Teclas com nome e ramal; a cor mostra a situação.', 'Editar teclas.'],
       [m(1, sel='[data-k=dss]', pos='tl'), m(2, sel='.dk', pos='tl'), m(3, sel='#dss-b', pos='r')],
-      steps=[('wait', 1200), ('js', 'window.PrismaWebphone && window.PrismaWebphone.open()'), ('wait', 600), ('js', "(()=>{const walk=(r)=>{r.querySelectorAll('*').forEach(e=>{ if(e.shadowRoot) walk(e.shadowRoot); if(e.children.length===0 && /não parece estar configurado/.test(e.textContent||'')) e.style.display='none'; });}; walk(document);})()"), ('js', "(()=>{const h=[...document.querySelectorAll('*')].find(e=>e.shadowRoot&&e.shadowRoot.getElementById('dsspane'));h&&h.shadowRoot.querySelector('[data-k=dss]').click()})()"), ('wait', 1500)], pre=WPON, post=WPOFF, vp=(1440, 1000), clip=(1050, 40, 390, 720)))
+      steps=[('wait', 1200), ('js', 'window.PrismaWebphone && window.PrismaWebphone.open()'), ('js', WPOK), ('wait', 1000), ('wait', 600), ('js', "(()=>{const walk=(r)=>{r.querySelectorAll('*').forEach(e=>{ if(e.shadowRoot) walk(e.shadowRoot); if(e.children.length===0 && /não parece estar configurado/.test(e.textContent||'')) e.style.display='none'; });}; walk(document);})()"), ('js', "(()=>{const h=[...document.querySelectorAll('*')].find(e=>e.shadowRoot&&e.shadowRoot.getElementById('dsspane'));h&&h.shadowRoot.querySelector('[data-k=dss]').click()})()"), ('wait', 1500)], pre=WPON, post=WPOFF, vp=(1440, 1000), clip=(1050, 40, 390, 720)))
 add('config', 'Webphone (telefone no navegador)',
   fig('c5-wp', 'index.php?module=dashboard', 'O Webphone aberto no navegador.', ['Abas do telefone: teclado, agenda, teclas rápidas e histórico.', 'Campo para digitar o número ou ramal; Ligar chama.'],
       [m(1, sel='[data-k=dss]', up=1, pos='tl'), m(2, t='Ligar', pos='b')],
-      steps=[('wait', 1200), ('js', 'window.PrismaWebphone && window.PrismaWebphone.open()'), ('wait', 1200), ('js', "(()=>{const walk=(r)=>{r.querySelectorAll('*').forEach(e=>{ if(e.shadowRoot) walk(e.shadowRoot); if(e.children.length===0 && /não parece estar configurado/.test(e.textContent||'')) e.style.display='none'; });}; walk(document);})()"), ('wait', 200)], pre=WPON, post=WPOFF, vp=(1440, 1000), clip=(1050, 0, 390, 620)))
+      steps=[('wait', 1200), ('js', 'window.PrismaWebphone && window.PrismaWebphone.open()'), ('js', WPOK), ('wait', 1000), ('wait', 1200), ('js', "(()=>{const walk=(r)=>{r.querySelectorAll('*').forEach(e=>{ if(e.shadowRoot) walk(e.shadowRoot); if(e.children.length===0 && /não parece estar configurado/.test(e.textContent||'')) e.style.display='none'; });}; walk(document);})()"), ('wait', 200)], pre=WPON, post=WPOFF, vp=(1440, 1000), clip=(1050, 0, 390, 620)))
 add('config', 'Filtros do relatório de Gravações & CDR',
   fig('c6-fil', 'index.php?module=relatorios&action=cdr_gravacoes', 'Filtros do relatório.', ['Campo da busca e filtros de fila, duração mínima e tipo.', 'Ocultar zeradas e Só com gravação.', 'Status e tipo; depois Filtrar.'],
       [m(1, sel='input[placeholder*="Fila"]', pos='tl'), m(2, t='Ocultar zeradas', up=1, pos='tl'), m(3, t='^\\s*Filtrar', pos='t')], steps=D7, minw=700))
@@ -38,15 +39,15 @@ add('config', 'Como cada usuário entra',
       [m(1, sel='#input_user', pos='tl'), m(2, sel='#input_pass', pos='tl'), m(3, t='Painel Novo 6.0', up=1, pos='tl')], minw=520))
 add('config', 'Player de gravação',
   fig('c10-play', 'index.php?module=relatorios&action=cdr_gravacoes', 'Player de gravação.', ['Barra de progresso.', 'Velocidade e -5s/+5s.', 'Baixar Gravação.'],
-      [m(1, sel='dialog[open] audio, dialog[open] input[type=range]', pos='tl'), m(2, t='1.5x', pos='tl'), m(3, t='Baixar Grava', pos='t')], steps=D7 + [('clicktext', 'Ouvir'), ('wait', 1200), ('js', "[...document.querySelectorAll('dialog[open] *')].forEach(e=>{if(e.children.length===0&&/indispon/i.test(e.textContent))e.style.display='none'})")], full=0, minw=520, pad=40))
+      [m(1, sel='dialog[open] audio, dialog[open] input[type=range]', pos='tl'), m(2, t='1.5x', pos='tl'), m(3, t='Baixar Grava', pos='t')], steps=D7 + [('js', "[...document.querySelectorAll('button')].find(b=>/^\\W*Ouvir$/.test(b.innerText.trim())).click()"), ('wait', 1200), ('js', "[...document.querySelectorAll('dialog[open] *')].forEach(e=>{if(e.children.length===0&&/indispon/i.test(e.textContent))e.style.display='none'})")], full=0, minw=520, pad=40))
 add('config', 'Filtros de duração e gravação nos relatórios',
   fig('c11-dur', 'index.php?module=relatorios&action=relatorio_filas', 'Filtros de duração e gravação.', ['Duração mínima em segundos.', 'Ocultar zeradas e Apenas com gravação.'],
       [m(1, sel='input[placeholder*="Ex: 10"]', pos='tl'), m(2, t='Ocultar zeradas', up=1, pos='tl')], steps=D7, minw=700))
 add('config', 'Páginas no Extrato Detalhado de Chamadas',
   fig('c12-pag', 'index.php?module=relatorios&action=relatorio_filas', 'Paginação do extrato.', ['Quantas chamadas por página (20, 50 ou 100).'],
-      [m(1, t='^20$', up=1, pos='t')], steps=D7 + [('js', "window.scrollTo(0,99999);document.querySelectorAll('main, [class*=overflow]').forEach(e=>e.scrollTop=99999)"), ('wait', 600)], minw=700))
+      [m(1, sel='main a[href*="per_page=20"]', up=1, pos='l')], steps=D7 + [('js', "window.scrollTo(0,99999);document.querySelectorAll('main, [class*=overflow]').forEach(e=>e.scrollTop=99999)"), ('wait', 600)], minw=700))
 add('config', 'Ouvir gravações nos relatórios',
-  fig('c13-ouvir', 'index.php?module=relatorios&action=cdr_gravacoes', 'Player da linha.', ['Ouvir na própria linha.'], [m(1, t='Ouvir', pos='tl')], steps=D7, minw=700))
+  fig('c13-ouvir', 'index.php?module=relatorios&action=cdr_gravacoes', 'Player da linha.', ['Ouvir na própria linha.'], [m(1, t='^\\W*Ouvir$', pos='l')], steps=D7, minw=700))
 add('config', 'Sessão do painel',
   fig('c14-sessao', '__login.html', 'Se a sessão acabar, o painel volta ao login do IPbx Prisma.', ['Entre de novo com usuário e senha.'], [m(1, sel='.card', pos='tl')], minw=520))
 add('config', 'Webphone com conta de outro servidor',
@@ -63,30 +64,30 @@ add('config', 'Chat IA: resumo diário, bloqueio de números e rotas',
       [m(1, sel='.ai-msg.me', pos='tl'), m(2, sel='.ai-msg.bot', pos='tl')],
       steps=CHAT(('me', 'bloqueie o número 11 98888-7777'), ('bot', '<b>Confirmar ação?</b><br>Bloquear o número 11988887777 na Blacklist.<br><button type="button" class="ai-chip" data-ok="1">Confirmar</button><button type="button" class="ai-chip" data-ok="0">Cancelar</button>')), minw=520))
 add('config', 'Ligar com um clique (click-to-call)',
-  fig('c19-c2c', 'index.php?module=relatorios&action=cdr_gravacoes', 'Ícone de telefone ao lado do número.', ['Clique no telefone do número para ligar.'], [m(1, sel='i.fa-phone, [title*="Ligar"]', pos='tl')], steps=D7, minw=700))
+  fig('c19-c2c', 'index.php?module=relatorios&action=cdr_gravacoes', 'Ícone de telefone ao lado do número.', ['Clique no telefone do número para ligar.'], [m(1, sel='main button[title^="Ligar para"]', pos='t')], steps=D7, minw=700))
 add('config', 'Resumo Diário (em Relatórios Agendados)',
   fig('c20-resumo', 'index.php?module=configuracoes&action=smtp', 'Cadastro de agendamento.', ['Relatório a enviar: Resumo Diário (ligações de ontem).', 'Horário e destino (e-mail e/ou WhatsApp).', 'Criar Agendamento.'],
-      [m(1, t='Relatório a Enviar', up=1, pos='tl'), m(2, t='Horário do Disparo', up=1, pos='tl'), m(3, t='Criar Agendamento', pos='r')], minw=620, vp=(1440, 1100)))
+      [m(1, t='Relatório a Enviar', up=1, pos='tl'), m(2, t='Horário do Disparo', up=1, pos='tl'), m(3, t='Criar Agendamento', pos='l')], minw=620, vp=(1440, 1100)))
 add('config', 'Agenda sincronizada com o painel clássico',
   fig('c21-ag', 'index.php?module=whatsapp&action=contatos', 'Agenda & Contatos.', ['Os mesmos contatos da Agenda do painel clássico.', 'Importar CSV ou Importar Prismabot: trazem contatos novos sem duplicar números.'],
       [m(1, t='CLIENTE / NOME', closest='thead', pos='tl'), m(2, t='Importar CSV', pos='t')], minw=700))
 add('config', 'Assistente WhatsApp (opcional)',
-  fig('c22-aw', 'index.php?module=configuracoes&action=assistente_whatsapp', 'Assistente no WhatsApp.', ['Ligar o assistente.', 'Números autorizados (com DDD).', 'Salvar e Enviar mensagem de teste.', 'Conversa ao vivo.'],
-      [m(1, t='Ligar o assistente', up=1, pos='tl'), m(2, sel='input[placeholder*=\"16999\"]', pos='tl'), m(3, t='Enviar mensagem de teste', pos='r'), m(4, t='CONVERSA AO VIVO', closest='[class*="rounded"]', pos='tl')], minw=700))
+  fig('c22-aw', 'index.php?module=configuracoes&action=assistente_whatsapp', 'Assistente no WhatsApp.', ['Ligar o assistente.', 'Números autorizados: só estes são atendidos (com DDD, separados por vírgula).', 'Máximo de respostas por dia.', 'Salvar grava a configuração.', 'Enviar mensagem de teste para o primeiro número da lista.', 'Conversa ao vivo: o que chegou à esquerda, a resposta à direita.'],
+      [m(1, t='Ligar o assistente', pos='l'), m(2, sel='input[name=allowed]', pos='tr'), m(3, sel='input[name=cap]', pos='r'), m(4, t='^\\W*Salvar$', pos='b'), m(5, t='Enviar mensagem de teste', pos='r'), m(6, t='CONVERSA AO VIVO', closest='[class*="rounded"]', pos='tr')], steps=[('js', "document.querySelectorAll('[class*=amber-500]').forEach(e=>{if(/QR Code em|seu endere/.test(e.textContent)) e.remove()})")], minw=700, vp=(1440, 1100)))
 add('config', 'Ocultar chamadas repetidas',
-  fig('c24-rep', 'index.php?module=relatorios&action=cdr_gravacoes', 'A caixinha já vem marcada.', ['Ocultar chamadas repetidas: desmarque para ver todos os registros.'], [m(1, t='Ocultar chamadas repetidas', up=1, pos='tl')], steps=D7, minw=620))
+  fig('c24-rep', 'index.php?module=relatorios&action=cdr_gravacoes', 'A caixinha já vem marcada.', ['Ocultar chamadas repetidas: desmarque para ver todos os registros.'], [m(1, t='Ocultar chamadas repetidas', closest='label', pos='b')], steps=D7, minw=620))
 add('config', 'Algo não funciona? Consertar sozinho e copiar relatório',
   fig('c25-fix', 'index.php?module=configuracoes&action=status', 'Card de conserto automático.', ['Tentar consertar sozinho.', 'Copiar relatório para o suporte.'],
-      [m(1, t='Tentar consertar', pos='t'), m(2, t='Copiar relat', pos='t')], minw=620))
+      [m(1, t='Tentar consertar', pos='l'), m(2, t='Copiar relat', pos='l')], minw=620))
 add('config', 'Painel de Segurança',
-  fig('c27-seg', 'index.php?module=configuracoes&action=seguranca', 'Painel de Segurança.', ['Endereços sempre liberados (whitelist).', 'Adicionar endereço.', 'Quem tentou acessar e foi bloqueado.'],
-      [m(1, t='WHITELIST', closest='[class*="rounded"]', pos='tl'), m(2, t='Adicionar', pos='r'), m(3, t='IPS QUE MAIS', closest='[class*="rounded"]', pos='tl')], minw=700))
+  fig('c27-seg', 'index.php?module=configuracoes&action=seguranca', 'Painel de Segurança.', ['Resumo: tentativas recentes e IPs bloqueados agora.', 'Whitelist: endereços que nunca são bloqueados.', 'Adicionar: digite o IP (ou faixa) e clique.', 'IPs que mais tentaram acessar.', 'IPs bloqueados neste momento.', 'Últimas tentativas: quando, o que aconteceu, de qual IP e com qual conta.'],
+      [m(1, t='tentativas recentes', up=1, pos='l'), m(2, t='WHITELIST', closest='[class*="rounded"]', pos='tl'), m(3, t='Adicionar', pos='r'), m(4, t='IPS QUE MAIS', closest='[class*="rounded"]', pos='tl'), m(5, t='BLOQUEADOS AGORA', closest='[class*="rounded"]', pos='tr'), m(6, t='ÚLTIMAS TENTATIVAS', closest='[class*="rounded"]', pos='tl')], minw=700, vp=(1440, 860)))
 add('config', 'Conversas do Assistente IA',
   fig('c28-conv', 'index.php?module=configuracoes&action=chat_ia', 'Tela para administradores.', ['Lista de usuários à esquerda; escolha um.', 'A conversa aparece à direita, só para leitura.'],
-      [m(1, t='Nenhuma conversa registrada', closest='[class*="rounded"]', pos='tl'), m(2, t='Selecione um usu', closest='[class*="rounded"]', pos='tl')], minw=700))
+      [m(1, sel='a[href*="usuario="]', up=1, pos='tl'), m(2, t='Qual foi a última ligação do Carlos', closest='[class*="col-span"]', pos='tl')], minw=700))
 add('config', 'Logs & Diagnósticos',
-  fig('c29-logs', 'index.php?module=configuracoes&action=logs', 'Logs e diagnósticos.', ['Arquivos de log: ações de usuários, erros, SMTP, API, AMI, IA e outros.', 'Filtro por nível e busca por palavra.', 'Baixar o arquivo ou limpar.', 'Registro em tempo real.'],
-      [m(1, t='Ações de Usuári', closest='[class*="grid"]', pos='tl'), m(2, t='Todos os Níveis', pos='tl'), m(3, t='Baixar Arquivo', pos='t'), m(4, t='user_actions', closest='[class*="rounded"]', pos='tl')], minw=700))
+  fig('c29-logs', 'index.php?module=configuracoes&action=logs', 'Logs e diagnósticos.', ['Grupos de log: ações de usuários, erros, e-mail, API, central, IA e outros.', 'Filtro por nível (erros, avisos ou informativos).', 'Busca por palavra: nome, ramal, tela etc.', 'Baixar o arquivo do grupo aberto.', 'Registros: data e hora, nível, usuário e o que foi feito.'],
+      [m(1, t='Ações de Usuári', closest='[class*="grid"]', pos='tl'), m(2, sel='select[name=level]', pos='tl'), m(3, sel='input[name=q]', pos='t'), m(4, t='Baixar Arquivo', pos='t'), m(5, t='user_actions', closest='[class*="rounded"]', pos='tl')], minw=700))
 add('config', 'Console da central',
   fig('c30-con', 'index.php?module=configuracoes&action=console', 'Console da central.', ['Botões prontos: chamadas ativas, ramais, registros e transportes.', 'Detalhes de um ramal ou log filtrado por ramal.', 'Saída do que você pediu.', 'Campo de comando; Executar.'],
-      [m(1, t='Chamadas ativas', up=1, pos='tl'), m(2, t='Ramal', up=1, pos='tl'), m(3, t='SAÍDA', closest='[class*="rounded"]', pos='tl'), m(4, t='Executar', pos='r')], minw=700))
+      [m(1, t='Chamadas ativas', up=1, pos='tl'), m(2, t='^\\W*Ramal', up=1, pos='tl'), m(3, t='SAÍDA', closest='[class*="rounded"]', pos='tl'), m(4, t='Executar', pos='t')], steps=[('clicktext', 'Transportes PJSIP'), ('wait', 1500)], minw=700))

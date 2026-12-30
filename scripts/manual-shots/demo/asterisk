@@ -1,0 +1,44 @@
+#!/bin/bash
+# Central de DEMONSTRACAO (so para tirar as imagens do manual): responde aos comandos com dados de exemplo. Nunca e instalada em servidor.
+[ "$1" = "-rx" ] || exit 0
+E=$(( $(date +%s) + 200 ))
+reg() { echo "/registrar/contact/$1;@$2 : {\"via_addr\":\"\",\"qualify_timeout\":\"3.000000\",\"expiration_time\":\"$E\",\"path\":\"\",\"user_agent\":\"$3\",\"uri\":\"sip:$1@$4:5060\",\"endpoint\":\"$1\",\"via_port\":\"0\"}"; }
+case "$2" in
+ "core show hints")
+  for l in 201:InUse 202:Idle 203:Idle 204:InUse 205:Ringing 206:Idle 207:Idle 208:Unavailable 209:Idle 210:Idle; do printf '%20s@ext-local       : PJSIP/%-20s  State:%-15s Presence:not_set         Watchers  1\n' "${l%%:*}" "${l%%:*}" "${l##*:}"; done
+  echo '- 10 hints registered' ;;
+ "core show channels concise")
+  echo 'PJSIP/201-0000a1!from-internal!11988880001!1!Up!Dial!PJSIP/Operadora-Principal!201!!!3!185!br1!1765805400.1'
+  echo 'PJSIP/Operadora-Principal-0000a2!from-trunk!!1!Up!AppDial!(Outgoing Line)!11988880001!!!3!185!br1!1765805400.2'
+  echo 'PJSIP/Operadora-Principal-0000a3!from-queue!500!1!Up!AppQueue!!11988880002!!!3!96!br2!1765805400.3'
+  echo 'PJSIP/204-0000a4!from-internal!!1!Up!AppQueue!!204!!!3!80!br2!1765805400.4'
+  echo 'PJSIP/Operadora-Principal-0000a5!ext-queues!501!1!Up!Queue!501!11988880004!!!3!22!!1765805400.5'
+  echo 'PJSIP/205-0000a6!from-internal!!1!Ringing!AppDial!(Outgoing Line)!11988880004!!!3!12!!1765805400.6' ;;
+ "queue show")
+  q() { echo "$1 has $2 calls (max unlimited) in 'rrmemory' strategy ($3s holdtime, 142s talktime), W:0, C:$4, A:$5, SL:88.0%, SL2:90.0% within 60s"; echo "   Members: "; shift 5; }
+  mb() { echo "      $1 (Local/$2@from-queue/n from hint:$2@ext-local) (ringinuse disabled) (dynamic) ($3) has taken $4 calls (last was 312 secs ago)"; }
+  q 500 0 14 21 2; mb "Ana Costa" 204 "in use" 9; mb "Carlos Lima" 203 "Not in use" 7; mb "Julia Ramos" 206 "Not in use" 5; echo "   No Callers"; echo
+  q 501 1 18 17 3; mb "Maria Souza" 201 "in use" 8; mb "Joao Pereira" 202 "Not in use" 6; mb "Paulo Dias" 205 "ringing" 3; echo "   Callers: "; echo "      1. PJSIP/Operadora-Principal-0000a5 (wait: 0:22, prio: 0)"; echo
+  q 502 0 9 8 1; mb "Bruna Alves" 207 "Not in use" 5; mb "Renato Melo" 208 "Unavailable" 3; echo "   No Callers" ;;
+ "database show registrar/contact")
+  reg 201 a1 "Yealink SIP-T31P 124.86.0.40" 192.168.10.21; reg 202 a2 "MicroSIP/3.22.16" 192.168.10.22; reg 203 a3 "Grandstream GXP1610 1.0.7.70" 192.168.10.23; reg 204 a4 "Yealink SIP-T31P 124.86.0.40" 192.168.10.24; reg 205 a5 "MicroSIP/3.22.16" 192.168.10.25; reg 206 a6 "JsSIP 3.10.1" 192.168.10.26; reg 207 a7 "Intelbras TIP 125i" 192.168.10.27; reg 209 a9 "Yealink SIP-T31P 124.86.0.40" 192.168.10.29; reg 210 b0 "Grandstream GXP1610 1.0.7.70" 192.168.10.30 ;;
+ "pjsip show contacts")
+  echo "  Contact:  <Aor/ContactUri..............................> <Hash....> <Status> <RTT(ms)..>"
+  n=12; for e in 201 202 203 204 205 206 207 209 210; do n=$((n+3)); echo "  Contact:  $e/sip:$e@192.168.10.$((e-180)):5060             a1b2c3d4e5 Avail        $n.512"; done ;;
+ "pjsip show registrations")
+  echo " <Registration/ServerURI..............................>  <Auth..........>  <Status.......>"
+  echo " Operadora-Principal/sip:sip.operadora.exemplo:5060         Operadora-Principal  Registered        (exp. 210s)"
+  echo " Operadora-Reserva/sip:sip2.operadora.exemplo:5060          Operadora-Reserva    Registered        (exp. 180s)"
+  echo " Celular-Gateway/sip:192.168.10.50:5060                     Celular-Gateway      Unregistered" ;;
+ "pjsip show endpoints") for e in 201 202 203 204 205 206 207 209 210; do echo " Endpoint:  $e/$e                Not in use    0 of inf"; done; echo " Endpoint:  208/208                Unavailable   0 of inf"; echo; echo "Objects found: 10" ;;
+ "pjsip show transports") echo "Transport:  <TransportId........>  <Type>  <cos>  <tos>  <BindAddress....................>"; echo "Transport:  0.0.0.0-udp               udp      3     96  0.0.0.0:5060"; echo "Transport:  0.0.0.0-wss               wss      3     96  0.0.0.0:8089" ;;
+ "core show uptime"*) echo "System uptime: 2 weeks, 3 days, 4 hours"; echo "Last reload: 1 day, 2 hours" ;;
+ "core show version") echo "Asterisk 18.19.0" ;;
+ "database show CFB") echo "/CFB/202                                          : 201" ;;
+ "database show CFU") echo "/CFU/208                                          : 207" ;;
+ "database show CF") echo "/CF/207                                           : 11999990004" ;;
+ "database show blacklist") echo "/blacklist/1133330000                             : Telemarketing"; echo "/blacklist/11977770000                            : Trote"; echo "/blacklist/08001230000                            : Cobrança indevida" ;;
+ "confbridge show rooms") echo "8000                  2      0      No" ;;
+ "parkedcalls show"|"parking show"*) echo "701  PJSIP/203-0000b1  from-internal  0:45" ;;
+esac
+exit 0

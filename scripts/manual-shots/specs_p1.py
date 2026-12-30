@@ -8,7 +8,7 @@ def add(sec, titulo, *figs): F[(sec, titulo)] = list(figs)
 add('inicio', 'O que é o IPbx Prisma',
   fig('i0-visao', 'index.php?module=dashboard', 'Os três blocos principais do painel.',
       ['Menu lateral: todas as telas, agrupadas por assunto.', 'Topo da tela: período e tipo de chamada que você quer ver.', 'Cards: os números do período (atendimentos, tempos, fila).'],
-      [m(1, sel='#sidebar-panel', pos='tr', pad=0), m(2, t='Painel Operacional', closest='[class*="rounded-2xl"]', pos='tl'), m(3, t='Total de Atendimentos', up=4, pos='tl')], steps=D30, full=1))
+      [m(1, sel='#sidebar-panel', pos='r', pad=-6), m(2, t='Painel Operacional', closest='[class*="rounded-2xl"]', pos='tl'), m(3, t='Total de Atendimentos', up=4, pos='tl')], steps=D30, full=1))
 add('inicio', 'Tudo o que você pode fazer no painel',
   fig('i1-menu', 'index.php?module=dashboard', 'Menu lateral com todos os grupos abertos.',
       ['Telefonia & Ramais', 'Atendimento & Filas', 'WhatsApp & Automação', 'Relatórios & Gravações', 'Configurações'],

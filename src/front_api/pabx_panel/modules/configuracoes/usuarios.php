@@ -280,13 +280,13 @@ try {
                 <!-- Nome Completo -->
                 <div class="space-y-1">
                     <label class="text-xs font-bold text-slate-300 block">Nome Completo:</label>
-                    <input type="text" id="form-user-name" name="user_name" required placeholder="Ex: Leandro Silva" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:border-brand-500 focus:outline-none font-bold">
+                    <input type="text" id="form-user-name" name="user_name" required placeholder="Ex: Maria Silva" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:border-brand-500 focus:outline-none font-bold">
                 </div>
 
                 <!-- E-mail / Login -->
                 <div class="space-y-1">
                     <label class="text-xs font-bold text-slate-300 block">E-mail / Login:</label>
-                    <input type="email" id="form-user-email" name="user_email" required placeholder="leandro@prismatelecom.com.br" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:border-brand-500 focus:outline-none font-bold">
+                    <input type="email" id="form-user-email" name="user_email" required placeholder="maria@suaempresa.com.br" class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:border-brand-500 focus:outline-none font-bold">
                 </div>
 
                 <!-- Nível / Perfil -->
