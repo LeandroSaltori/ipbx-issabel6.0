@@ -97,7 +97,7 @@ foreach ($arts as $n => $a) {
     $desc = $d !== '' ? $d : implode(' ', array_slice($it['passos'] ?? [$it['t']], 0, 2)); if (mb_strlen($desc) > 155) $desc = preg_replace('/\s+\S*$/u', '', mb_substr($desc, 0, 153)) . '…';
     $paginas[$a['g'] . '/index.html'] = $pag('../', $it['t'] . ' | Ajuda IPbx Prisma', $desc, $a['g'] . '/', $a['g'], $m, $toc);
     $tx = [$d, $it['aviso'] ?? '', $it['dica'] ?? '', implode(' ', $it['passos'] ?? [])]; foreach ($c as $x) $tx[] = $x[0] . ' ' . $x[1]; foreach ($a['im'] as $im) $tx[] = ($im['c'] ?? '') . ' ' . implode(' ', $im['n'] ?? []);
-    $kw = trim(preg_replace('/\S*(issabel|zpro)\S*/i', '', (string)($it['kw'] ?? '')));
+    $kw = trim(preg_replace('/\S*(issabel|zpro|uazapi)\S*/i', '', (string)($it['kw'] ?? '')));
     $idx[] = ['g' => $a['g'], 't' => $it['t'], 's' => $a['s']['titulo'], 'x' => trim(preg_replace('/\s+/', ' ', implode(' ', $tx) . ' ' . $kw))];
 }
 $paginas['busca.js'] = 'window.MANUAL=' . json_encode($idx, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ';';
@@ -105,7 +105,7 @@ $sm = '<?xml version="1.0" encoding="UTF-8"?>' . "\n" . '<urlset xmlns="http://w
 $paginas['sitemap.xml'] = $sm . '</urlset>';
 $paginas['estilo.css'] = file_get_contents(__DIR__ . '/estilo.css'); $paginas['manual.js'] = file_get_contents(__DIR__ . '/manual.js');
 // ---- conferencias: nada disso pode ir para o publico ----
-$proib = '/issabel|zpro|z-pro|elastix|freepbx|free\s?pbx|3cx|vitalpbx|fusionpbx|sangoma|digium|vicidial|asternic|goto\s?connect|ringcentral|aircall/i';
+$proib = '/issabel|uazapi|zpro|z-pro|elastix|freepbx|free\s?pbx|3cx|vitalpbx|fusionpbx|sangoma|digium|vicidial|asternic|goto\s?connect|ringcentral|aircall/i';
 foreach ($paginas as $f => $c) {
     $puro = html_entity_decode(strip_tags(str_replace('<', ' <', $c)), ENT_QUOTES, 'UTF-8') . ' ' . $f;
     if (preg_match($proib, $c . ' ' . $f, $x)) $erros[] = "marca proibida em $f: {$x[0]}";
